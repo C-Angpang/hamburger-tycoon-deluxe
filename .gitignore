@@ -1,0 +1,14 @@
+# Local development and generated files
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+*.zip
+coverage/
+.codex/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
