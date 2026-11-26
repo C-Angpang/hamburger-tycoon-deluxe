@@ -27,4 +27,4 @@
 - 필수 CSS/JS6개를 로컬 상대경로로 제공한다. 별도 설치·서버 의존성을 추가하지 않았다. 직접 file:// 실행과 사람의 재미/밸런스 평가는 미수행이다.
 
 ## GitHub 업로드
-사용자가 수정 후 GitHub 배포를 명시적으로 요청했다. 기존 https://github.com/C-Angpang/hamburger-tycoon-deluxe 기본 브랜치 codex/initial-upload에 일반 푸시한다. 업로드 전 fetch에서 로컬·원격4fc8d578ac3b27f4fa25c6578fbd5a0e65de4de1 및 앞섬/뒤처짐0/0을 확인했다. 원격 업로드와 새 복제본 검증 결과를 이어서 기록한다.
+사용자가 수정 후 GitHub 배포를 명시적으로 요청했다. 기존 https://github.com/C-Angpang/hamburger-tycoon-deluxe 기본 브랜치 codex/initial-upload에 일반 푸시했다. 업로드 전 fetch에서 로컬·원격4fc8d578ac3b27f4fa25c6578fbd5a0e65de4de1 및 앞섬/뒤처짐0/0을 확인했다. 구현 커밋 b4b693643517d7c67e662ace9dcf6a5a21e3d0ed가 원격 기본 브랜치 HEAD와 일치함을 확인했다. GitHub에서 기본 브랜치를 새 임시 폴더로 복제하여 153개 테스트 통과·실패0을 확인했다. 새 복제본에서 1/1/0 생산, AI16재료 거부·15재료 허용, 정확한 탱커 경계, 빵 이동보너스, 아군 구간5초 이동을 추가 확인했다. HTML이 참조하는 CSS/JS6개가 모두 복제본의 상대경로 파일로 존재함을 확인했다. 실제 다른 데스크톱에서 직접 실행한 결과는 아니다.
