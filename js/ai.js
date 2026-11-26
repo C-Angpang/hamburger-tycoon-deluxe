@@ -32,6 +32,16 @@
       if (game.canPay(side,recipe) && game.buildFactory(side,site.id,recipe)) sites.splice(sites.indexOf(site),1);
     }
   }
+  function recruit(game,side) {
+    const stock=game.resources[side], positive=stock.filter(n=>n>0);
+    if (!positive.length || game.producedThisTurn[side]>=3) return;
+    const maximum=Math.min(3-game.producedThisTurn[side],...positive);
+    const count=1+Math.min(maximum-1,Math.floor(game.rng()*maximum));
+    for (let left=count;left>0;left--) {
+      const recipe=game.resources[side].map(n=>Math.floor(n/left));
+      if (!game.produceUnit(side,recipe)) break;
+    }
+  }
   function move(game,side) {
     const units=game.units.filter(u=>u.side===side);
     const threats=game.tiles.filter(t=>t.owner===side && game.hostile(t.id,side));
@@ -62,7 +72,7 @@
       if (game.hostile(target.id,side)) u.aiCommit=target.id;
     }
   }
-  function update(game,side=1) { if (game.result) return; build(game,side); move(game,side); }
+  function update(game,side=1) { if (game.result || (game.isTurnBased && side!==game.activeSide)) return; if(game.mode==='hq-turn') recruit(game,side); else build(game,side); move(game,side); }
   return {update};
 });
 

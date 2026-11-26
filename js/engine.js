@@ -30,25 +30,27 @@
   class Game {
     constructor(options={}) {
       this.rng=options.rng || Math.random;
-      this.mode=options.mode==='turn'?'turn':'realtime';
+      this.mode=['turn','hq-turn'].includes(options.mode)?options.mode:'realtime';
+      this.isTurnBased=this.mode!=='realtime'; this.producedThisTurn=[0,0];
       this.activeSide=0; this.turnNumber=1; this.sideTurns=[0,0];
       this.difficulty=options.difficulty==='easy' ? 'easy' : 'normal';
       this.ai=options.ai!==false;
       this.time=0; this._ticks=0; this._accumulator=0;
       this.resources=[[0,0,0],[0,0,0]]; this.nextIncome=[10,this.difficulty==='easy'?20:10];
-      this.units=[]; this.nextUnit=1; this.nextFactory=1; this.nextArrival=1;
+      this.units=[]; this.forts=[]; this.nextFort=1; this.nextUnit=1; this.nextFactory=1; this.nextArrival=1;
       this.symbols=new Map(); this.symbolShapes=shuffle(['◆','●','▲','✚','✦','■','✿','✖','◎','✳','⬟','★'],this.rng);
       this.baseCaptures=[null,null]; this.result=null; this.lastError=''; this.events=[]; this.transactions=[]; this._blockedDuringTick=[new Set(),new Set()]; this._nextAi=1;
       const fixed=new Map([[14,'base'],[20,'base'],[7,'bread'],[15,'meat'],[21,'vegetable'],[12,'bread'],[19,'meat'],[26,'vegetable']]);
       const pool=shuffle(TYPES.flatMap(type=>Array(9).fill(type)),this.rng);
-      this.tiles=Array.from({length:35},(_,id)=>({id,col:id%7,row:Math.floor(id/7),type:fixed.get(id)||pool.pop(),owner:id===14?0:id===20?1:null,baseSide:id===14?0:id===20?1:null,factory:null,capture:null,battle:null}));
+      this.tiles=Array.from({length:35},(_,id)=>({id,col:id%7,row:Math.floor(id/7),type:fixed.get(id)||pool.pop(),owner:id===14?0:id===20?1:null,baseSide:id===14?0:id===20?1:null,factory:null,capture:null,battle:null,fortBuilt:false}));
       this.spawnUnit(0,14,[1,1,1]); this.spawnUnit(1,20,[1,1,1]);
-      if (this.mode==='turn') { this.resources[1]=[1,1,1]; this.log('AI 후턴 보너스 · 빵/고기/야채 각 1'); this._beginTurn(0); }
+      if (this.mode==='hq-turn') { this._createFort(0,14); this._createFort(1,20); }
+      if (this.isTurnBased) this._beginTurn(0);
     }
     log(message) { this.events.unshift({time:this.time,message}); this.events=this.events.slice(0,30); }
     neighbors(id) { const t=this.tiles[id]; return t ? neighbors(t.col,t.row) : []; }
-    at(id) { return this.units.filter(u=>u.tile===id && u.hp>0); }
-    hostile(id,side) { return this.units.some(u=>u.tile===id && u.side!==side && u.hp>0); }
+    at(id) { return [...this.units,...this.forts].filter(u=>u.tile===id && u.hp>0); }
+    hostile(id,side) { return this.at(id).some(u=>u.side!==side); }
     inCombat(unit) { return this.hostile(unit.tile,unit.side); }
     getIncome(side) {
       const total=[0,0,0];
@@ -81,12 +83,33 @@
     }
     spawnUnit(side,tile,recipe,symbol=null) {
       const values=stats(recipe);
-      const unit={id:this.nextUnit++,side,tile,recipe:recipe.slice(),...values,hp:values.maxHp,moveRemaining:values.speed,symbol,arrival:this.nextArrival++,arrivedAt:this.time,path:[],moveProgress:0,destination:tile,nextAttack:0,aiCommit:null};
+      const unit={id:this.nextUnit++,side,tile,recipe:recipe.slice(),...values,hp:values.maxHp,moveRemaining:values.speed,attackRemaining:2,symbol,arrival:this.nextArrival++,arrivedAt:this.time,path:[],moveProgress:0,destination:tile,nextAttack:0,aiCommit:null};
       this.units.push(unit); return unit;
     }
+    _createFort(side,id) {
+      const tile=this.tiles[id];
+      if (this.mode!=='hq-turn' || !tile || tile.owner!==side || tile.fortBuilt) return null;
+      const maxHp=tile.type==='base'?100:20;
+      const fort={id:'fort-'+this.nextFort++,kind:'fort',side,tile:id,attack:5,maxHp,hp:maxHp,speed:0,moveRemaining:0,attackRemaining:2,tank:false,arrival:this.nextArrival++,arrivedAt:this.time,path:[],nextAttack:0};
+      tile.fortBuilt=true; this.forts.push(fort); return fort;
+    }
+    produceUnit(side,recipe) {
+      if (this.mode!=='hq-turn' || ![0,1].includes(side) || side!==this.activeSide || this.result) { this.lastError='본진 생산 턴제의 자기 턴에만 생산할 수 있습니다.'; return null; }
+      const home=this.tiles.find(t=>t.baseSide===side);
+      if (!home || home.owner!==side || this.hostile(home.id,side)) { this.lastError='안전한 아군 본진에서만 생산할 수 있습니다.'; return null; }
+      if (this.producedThisTurn[side]>=3) { this.lastError='한 턴에는 최대 3기까지 생산할 수 있습니다.'; return null; }
+      if (!validRecipe(recipe)) { this.lastError='재료는 0 이상의 정수, 합계는 1 이상이어야 합니다.'; return null; }
+      if (!this.canPay(side,recipe)) { this.lastError='유닛 생산에 필요한 자원이 부족합니다.'; return null; }
+      this.pay(side,recipe);
+      const unit=this.spawnUnit(side,home.id,recipe,this.symbolFor(recipe));
+      this.producedThisTurn[side]++; this.lastError='';
+      this.log((side===0?'아군':'적')+' 본진 생산 · '+recipeKey(recipe)+' · 이번 턴 '+this.producedThisTurn[side]+'/3');
+      return unit;
+    }
     buildFactory(side,id,recipe) {
+      if (this.mode==='hq-turn') { this.lastError='본진 생산 턴제에서는 공장을 건설하지 않습니다.'; return null; }
       const t=this.tiles[id];
-      if (this.mode==='turn' && side!==this.activeSide) { this.lastError='자기 턴에만 건설할 수 있습니다.'; return null; }
+      if (this.isTurnBased && side!==this.activeSide) { this.lastError='자기 턴에만 건설할 수 있습니다.'; return null; }
       if (this.result) { this.lastError='종료된 게임입니다.'; return null; }
       if (!validRecipe(recipe)) { this.lastError='재료를 0 이상의 정수로 입력하세요. 합계는 1 이상이어야 합니다.'; return null; }
       if (!t || t.type==='base' || t.owner!==side || t.factory || this.hostile(id,side)) { this.lastError='안전한 아군 자원 타일의 빈 공간에 건설할 수 있습니다.'; return null; }
@@ -96,7 +119,7 @@
       t.factory=f; this.lastError=''; this.log(`${side===0?'아군':'적'} 공장 건설 · ${recipeKey(recipe)} ${f.symbol}`); return f;
     }
     demolishFactory(side,id) {
-      const t=this.tiles[id]; if (!t?.factory || t.factory.side!==side || this.result || (this.mode==='turn' && side!==this.activeSide)) return false;
+      const t=this.tiles[id]; if (!t?.factory || t.factory.side!==side || this.result || (this.isTurnBased && side!==this.activeSide)) return false;
       t.factory=null; this.log('공장 철거 · 이미 사용한 자원은 환급되지 않습니다.'); return true;
     }
     findPath(from,to) {
@@ -110,17 +133,18 @@
     command(ids,target) {
       if (this.result || !this.tiles[target]) return 0;
       const chosen=new Set(ids); let count=0;
-      for (const u of this.units) if (chosen.has(u.id) && !this.inCombat(u) && (this.mode!=='turn' || u.side===this.activeSide)) {
+      for (const u of this.units) if (chosen.has(u.id) && !this.inCombat(u) && (!this.isTurnBased || u.side===this.activeSide)) {
         // Preserve a crossing already in progress when its first step is unchanged.
         const path=this.findPath(u.tile,target);
         if (path[0]!==u.path[0]) u.moveProgress=0;
         u.path=path; u.destination=target; count++;
       }
+      if (this.mode==='hq-turn' && count) this._resolveTurnMoves(this.activeSide,chosen);
       return count;
     }
     step(seconds) {
       if (!Number.isFinite(seconds) || seconds<0) throw new RangeError('시간은 0 이상의 유한수여야 합니다.');
-      if (this.result || this.mode==='turn') return;
+      if (this.result || this.isTurnBased) return;
       this._accumulator+=seconds;
       while (this._accumulator+EPS>=DT && !this.result) { this._accumulator=round(this._accumulator-DT); this._tick(); }
       if (this.result) this._accumulator=0;
@@ -128,38 +152,59 @@
     _beginTurn(side) {
       this.activeSide=side; this.sideTurns[side]++;
       this._blockedDuringTick=[new Set(),new Set()];
+      if (this.mode==='hq-turn') {
+        // A contested interval cannot retroactively count as peaceful occupation.
+        this._blockedDuringTick[side]=new Set(this.tiles.filter(t=>this.hostile(t.id,side)).map(t=>t.id));
+        [...this.units,...this.forts].filter(u=>u.side===side).forEach(u=>u.attackRemaining=2);
+        this._hqCombat(side);
+      }
       this._capture(10,side); this._victory();
       if (this.result) return;
       const pays=side===0 || this.difficulty!=='easy' || this.sideTurns[side]%2===0;
       if (pays) { const income=this.getIncome(side); income.forEach((n,i)=>this.resources[side][i]+=n); this.recordFlow(side,'earned',income); }
-      this._production(10,side);
+      if (this.mode!=='hq-turn') this._production(10,side);
+      this.producedThisTurn[side]=0;
       this.units.filter(u=>u.side===side).forEach(u=>u.moveRemaining=u.speed);
       this.log((side===0?'유저':'AI')+' 턴 시작 · '+this.sideTurns[side]+'번째');
       if (side===1 && this.ai) root.BurgerAI?.update(this,1);
     }
-    endTurn(side=this.activeSide) {
-      if (this.mode!=='turn' || this.result || side!==this.activeSide) return false;
+    _resolveTurnMoves(side,chosen=null) {
       const start=this.time, limit=start+10;
-      this._combat(true);
-      let queue=this.units.filter(u=>u.side===side && u.path.length).map(u=>({id:u.id,due:start+10/u.speed}));
-      // Resolve same-time arrivals together; battles consume no movement time.
+      if (this.mode==='hq-turn') this._syncBattles(); else this._combat(true);
+      const participants=new Set(this.units.filter(u=>u.side===side && u.path.length && u.moveRemaining>0 && (!chosen || chosen.has(u.id))).map(u=>u.id));
+      let queue=this.units.filter(u=>u.side===side && u.path.length && u.moveRemaining>0 && (this.mode!=='hq-turn' || !this.inCombat(u)) && (!chosen || chosen.has(u.id)))
+        .map(u=>({id:u.id,due:start+(u.speed-u.moveRemaining+1)*10/u.speed}));
+      // Group arrivals for one command; movement already spent cannot be reused.
       while (queue.length) {
-        queue=queue.filter(e=>this.units.some(u=>u.id===e.id && u.path.length && u.moveRemaining>0));
+        queue=queue.filter(e=>this.units.some(u=>u.id===e.id && u.path.length && u.moveRemaining>0 && (this.mode!=='hq-turn' || !this.inCombat(u))));
         if (!queue.length) break;
         const due=Math.min(...queue.map(e=>e.due));
         if (due>limit+EPS) break;
-        this.time=round(due);
+        if (this.mode==='turn') this.time=round(due);
         const batch=queue.filter(e=>Math.abs(e.due-due)<EPS); queue=queue.filter(e=>Math.abs(e.due-due)>=EPS);
         for (const event of batch) {
           const u=this.units.find(v=>v.id===event.id); if (!u) continue;
+          const origin=this.tiles[u.tile];
           u.tile=u.path.shift(); u.moveProgress=0; u.moveRemaining--; u.arrival=this.nextArrival++; u.arrivedAt=this.time;
+          if (origin.capture && !this.at(origin.id).some(v=>v.side===origin.capture.side)) origin.capture=null;
         }
-        this._combat(true);
-        for (const event of batch) {
+        if (this.mode==='hq-turn') this._hqCombat(side,new Set(batch.map(e=>e.id))); else this._combat(true);
+        if (this.mode==='hq-turn') {
+          // Reinforcements can unblock an earlier member of the same move order.
+          const queued=new Set(queue.map(e=>e.id));
+          for (const u of this.units) if (participants.has(u.id) && !queued.has(u.id) && u.path.length && u.moveRemaining>0 && !this.inCombat(u)) {
+            queue.push({id:u.id,due:Math.max(due,start+(u.speed-u.moveRemaining+1)*10/u.speed)});
+          }
+        } else for (const event of batch) {
           const u=this.units.find(v=>v.id===event.id);
           if (u && u.path.length && u.moveRemaining>0) queue.push({id:u.id,due:due+10/u.speed});
         }
       }
+    }
+    endTurn(side=this.activeSide) {
+      if (!this.isTurnBased || this.result || side!==this.activeSide) return false;
+      const limit=this.time+10;
+      this._resolveTurnMoves(side);
       this.time=round(limit); this._ticks=Math.round(this.time/DT); this._accumulator=0;
       this.turnNumber++; this._beginTurn(1-side); return true;
     }
@@ -180,7 +225,45 @@
         if (u.moveProgress+EPS>=10/u.speed) { u.tile=u.path.shift(); u.moveProgress=u.path.length?round(Math.max(0,u.moveProgress-10/u.speed)):0; u.arrival=this.nextArrival++; u.arrivedAt=this.time; }
       }
     }
+    _prepareBattle(tile,groups) {
+        if (!tile.battle) {
+          tile.battle={order:groups.map(group=>{
+            const existing=group.filter(u=>u.arrivedAt<this.time-EPS);
+            const arrivals=group.filter(u=>u.arrivedAt>=this.time-EPS).sort((a,b)=>a.arrival-b.arrival);
+            return [...shuffle(existing,this.rng),...arrivals].map(u=>u.id);
+          })};
+          groups.flat().forEach(u=>u.nextAttack=this.time);
+        } else for (let side=0;side<2;side++) for (const u of groups[side].sort((a,b)=>a.arrival-b.arrival)) if (!tile.battle.order[side].includes(u.id)) { tile.battle.order[side].push(u.id); u.nextAttack=this.time; }
+    }
+    _syncBattles() {
+      for (const tile of this.tiles) {
+        const occupants=this.at(tile.id), groups=[0,1].map(side=>occupants.filter(u=>u.side===side));
+        if (groups.every(g=>g.length)) this._prepareBattle(tile,groups); else tile.battle=null;
+      }
+    }
+    _hqCombat(side,chosen=null) {
+      if (this.mode!=='hq-turn' || side!==this.activeSide || this.result) return;
+      this._syncBattles();
+      for (const tile of this.tiles.filter(t=>t.battle)) {
+        let attacks=0;
+        // Only newly arriving participants attack on entry; defenders never retaliate.
+        for (let round=0;round<2;round++) {
+          const attackers=this.at(tile.id).filter(u=>u.side===side && u.attackRemaining>0 && (!chosen || chosen.has(u.id)))
+            .sort((a,b)=>tile.battle.order[side].indexOf(a.id)-tile.battle.order[side].indexOf(b.id));
+          for (const u of attackers) {
+            const target=this.at(tile.id).filter(v=>v.side!==side).sort((a,b)=>Number(b.tank)-Number(a.tank)||a.arrival-b.arrival)[0];
+            if (!target) break;
+            target.hp-=u.attack; u.attackRemaining--; attacks++;
+          }
+        }
+        if (attacks) this.log((side===0?'아군':'적')+' 공격 · '+(tile.id+1)+'번 · 총 '+attacks+'회 · '+(this.hostile(tile.id,side)?'교전 계속':'적 제거'));
+      }
+      for (const f of this.forts.filter(f=>f.hp<=0)) this.log((f.side===0?'아군':'적')+' 요새 파괴 · '+(f.tile+1)+'번');
+      this.units=this.units.filter(u=>u.hp>0); this.forts=this.forts.filter(f=>f.hp>0);
+      this._syncBattles();
+    }
     _combat(instant=false) {
+      if (this.mode==='hq-turn') { this._hqCombat(this.activeSide); return; }
       if (!instant) { this._combatRound(); return; }
       const battles=this.tiles.filter(t=>this.at(t.id).some(u=>u.side===0)&&this.at(t.id).some(u=>u.side===1)).map(t=>({id:t.id,before:[0,1].map(side=>this.at(t.id).filter(u=>u.side===side).length)}));
       while (this.tiles.some(t=>this.at(t.id).some(u=>u.side===0) && this.at(t.id).some(u=>u.side===1))) this._combatRound(true);
@@ -195,14 +278,7 @@
       for (const tile of this.tiles) {
         const groups=[this.at(tile.id).filter(u=>u.side===0),this.at(tile.id).filter(u=>u.side===1)];
         if (!groups[0].length || !groups[1].length) { tile.battle=null; continue; }
-        if (!tile.battle) {
-          tile.battle={order:groups.map(group=>{
-            const existing=group.filter(u=>u.arrivedAt<this.time-EPS);
-            const arrivals=group.filter(u=>u.arrivedAt>=this.time-EPS).sort((a,b)=>a.arrival-b.arrival);
-            return [...shuffle(existing,this.rng),...arrivals].map(u=>u.id);
-          })};
-          groups.flat().forEach(u=>u.nextAttack=this.time);
-        } else for (let side=0;side<2;side++) for (const u of groups[side].sort((a,b)=>a.arrival-b.arrival)) if (!tile.battle.order[side].includes(u.id)) { tile.battle.order[side].push(u.id); u.nextAttack=this.time; }
+        this._prepareBattle(tile,groups);
         const damage=new Map();
         // Both sides calculate against the same pre-attack health snapshot.
         for (let side=0;side<2;side++) {
@@ -227,12 +303,13 @@
         const side=sides[0];
         if (sideFilter!==null && side!==sideFilter) continue;
         if (tile.owner===side) { tile.capture=null; continue; }
-        const stationed=occupants.some(u=>u.side===side && u.path.length===0);
+        const stationed=occupants.some(u=>u.kind!=='fort' && u.side===side && u.path.length===0);
         if (!stationed || this._blockedDuringTick[side].has(tile.id)) continue;
         if (!tile.capture || tile.capture.side!==side) tile.capture={side,progress:0};
-        if (occupants.some(u=>u.side===side && u.path.length===0 && u.arrivedAt<this.time-EPS)) tile.capture.progress=round(tile.capture.progress+amount);
+        if (occupants.some(u=>u.kind!=='fort' && u.side===side && u.path.length===0 && u.arrivedAt<this.time-EPS)) tile.capture.progress=round(tile.capture.progress+amount);
         if (tile.capture.progress+EPS>=10) {
           tile.owner=side; tile.factory=null; tile.capture=null;
+          if (this.mode==='hq-turn') { tile.fortBuilt=false; this._createFort(side,tile.id); }
           if (tile.type==='base' && tile.baseSide!==side && this.baseCaptures[side]===null) this.baseCaptures[side]=this.time;
           this.log(`${side===0?'아군':'적'} ${tile.type==='base'?'본진':'타일'} 점령 · ${tile.id+1}번`);
         }
@@ -261,7 +338,7 @@
     }
     _victory() {
       const [player,enemy]=this.baseCaptures;
-      if (this.mode==='turn') {
+      if (this.isTurnBased) {
         if (player!==null || enemy!==null) this.result={winner:player!==null && (enemy===null || player<=enemy)?0:1,time:this.time,simultaneous:false};
         return;
       }

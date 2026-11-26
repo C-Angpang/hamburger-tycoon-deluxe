@@ -29,6 +29,7 @@
         <div class="instruction-strip"><span><kbd>Shift</kbd> + 클릭 · 추가 선택</span><span>드래그 · 범위 선택</span><span id="victory-hint">적 본진 10초 점령 · 승리</span></div>
       </section>
       <aside class="sidebar">
+        <section id="hq-production-panel" class="panel" hidden><div class="panel-heading"><h2>본진 유닛 생산</h2><span id="production-count" class="tag">0 / 3기</span></div><p class="subtle">매번 배합해 1기씩 생산합니다. 자원을 모아 더 강한 유닛을 만들 수 있습니다.</p><button id="produce-button" class="primary wide">유닛 생산 · 남은 3회</button></section>
         <section class="panel"><h2>타일 정보</h2><div id="tile-info" class="tile-information"></div><div class="tile-actions"><button id="build-button" class="primary" disabled>공장 건설</button><button id="demolish-button" class="danger" hidden>공장 철거</button></div></section>
         <section class="panel"><div class="panel-heading"><h2>선택 유닛</h2><span id="selected-count" class="tag">0기</span></div><div id="unit-info" class="unit-information"><p class="subtle">깃발을 클릭하거나 드래그해 선택하세요.</p></div></section>
         <section class="panel event-panel"><h2>전장 기록</h2><ol id="event-log"><li class="subtle">게임 시작을 기다리고 있습니다.</li></ol></section>
@@ -39,9 +40,9 @@
   <dialog id="start-dialog" class="start-dialog" aria-labelledby="start-title">
     <span class="eyebrow">햄버거 타이쿤 디럭스</span><h2 id="start-title">생산하고, 영토를 넓히세요.</h2>
     <p>재료를 모아 나만의 배합으로 병력을 생산하고<br>적 본진을 점령하세요.</p>
-    <label class="difficulty-field">진행 방식<select id="game-mode"><option value="realtime">실시간</option><option value="turn">교대 턴제 · 1턴 = 10초</option></select></label><p id="mode-description" class="small-note">양측이 실시간으로 이동·생산·전투합니다.</p>
+    <label class="difficulty-field">진행 방식<select id="game-mode"><option value="realtime">실시간</option><option value="turn">공장 턴제 · 자동 생산</option><option value="hq-turn" selected>본진 생산 턴제 · 턴당 최대 3기</option></select></label><p id="mode-description" class="small-note">양측이 실시간으로 이동·생산·전투합니다.</p>
     <label class="difficulty-field">난이도<select id="difficulty"><option value="normal">일반 · 양측 자원 수입 10초</option><option value="easy">이지 · 적 자원 수입 20초</option></select></label>
-    <div class="start-tips"><p><b>1.</b> 아군 깃발 선택 후 인접 자원 타일을 우클릭하세요.</p><p id="start-capture-tip"><b>2.</b> 도착 후 10초 머무르면 내 영토가 됩니다.</p><p><b>3.</b> 점령한 타일을 클릭해 공장을 건설하세요.</p></div>
+    <div class="start-tips"><p><b>1.</b> 아군 깃발 선택 후 인접 자원 타일을 우클릭하세요.</p><p id="start-capture-tip"><b>2.</b> 도착 후 10초 머무르면 내 영토가 됩니다.</p><p id="start-production-tip"><b>3.</b> 점령한 타일을 클릭해 공장을 건설하세요.</p></div>
     <button id="start-button" class="primary wide">게임 시작</button><p class="small-note">첫 유닛 무료 지급 · 본진에서 빵/고기/야채 수입</p>
   </dialog>
   <dialog id="factory-dialog" aria-labelledby="factory-title">
@@ -52,7 +53,7 @@
     <div id="recipe-preview" class="recipe-preview"></div><p id="factory-feedback" class="feedback" aria-live="polite"></p>
     <button id="confirm-factory" class="primary wide">공장 건설</button><p id="factory-clock-note" class="small-note">이 창을 열어도 전장과 자원 수입은 계속 진행됩니다.</p>
   </dialog>
-  <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-heading"><h2 id="help-title">조작 안내</h2><button id="close-help" class="quiet">닫기</button></div><dl class="help-list"><dt>개별 선택</dt><dd>유닛의 깃발 클릭</dd><dt>추가·해제</dt><dd>Shift를 누른 채 깃발 클릭</dd><dt>범위 선택</dt><dd>전장 위에서 마우스 드래그</dd><dt>이동 명령</dt><dd>선택한 아군이 있을 때 목적지 우클릭</dd><dt>공장 건설</dt><dd>점령한 안전한 자원 타일 클릭 후 공장 건설</dd><dt>배합 변경</dt><dd>기존 공장을 철거하고 새 배합으로 건설</dd></dl><p class="subtle">턴제: 이동은 우클릭으로 예약하고 턴 종료를 누릅니다. 자기 턴 시작에 자원·생산·점령을 반영하며, AI는 후턴 보너스 1/1/1을 한 번 받습니다. 전투는 해당 턴 안에 해결되고 승자는 남은 이동을 계속합니다.</p><p class="subtle">교전에 들어가면 후퇴할 수 없습니다. 깃발은 아래쪽에 남은 체력을 색으로 표시합니다. 문양이 같으면 레시피도 같습니다.</p><p id="help-result-rules" class="subtle">붉은 공장 테두리: 생산하지 않는 상태. 양측 본진 점령 차이 0.5초 이내는 유저 승리입니다.</p></dialog>
+  <dialog id="help-dialog" aria-labelledby="help-title"><div class="dialog-heading"><h2 id="help-title">조작 안내</h2><button id="close-help" class="quiet">닫기</button></div><dl class="help-list"><dt>개별 선택</dt><dd>유닛의 깃발 클릭</dd><dt>추가·해제</dt><dd>Shift를 누른 채 깃발 클릭</dd><dt>범위 선택</dt><dd>전장 위에서 마우스 드래그</dd><dt>이동 명령</dt><dd>선택한 아군이 있을 때 목적지 우클릭</dd><dt id="help-production-title">공장 건설</dt><dd id="help-production-description">점령한 안전한 자원 타일 클릭 후 공장 건설</dd><dt>배합 변경</dt><dd id="help-recipe-description">기존 공장을 철거하고 새 배합으로 건설</dd></dl><p id="help-turn-rules" class="subtle">진행 방식별 이동·생산 안내</p><p class="subtle">교전에 들어가면 후퇴할 수 없습니다. 깃발은 아래쪽에 남은 체력을 색으로 표시합니다. 문양이 같으면 레시피도 같습니다.</p><p id="help-result-rules" class="subtle">붉은 공장 테두리: 생산하지 않는 상태. 양측 본진 점령 차이 0.5초 이내는 유저 승리입니다.</p></dialog>
   <dialog id="result-dialog" aria-labelledby="result-title"><span class="eyebrow">게임 종료</span><h2 id="result-title">승리</h2><p id="result-description"></p><div class="result-actions"><button id="replay-button" class="primary">다시 하기</button><button id="view-board-button" class="quiet">전장 보기</button></div></dialog>
   <noscript>게임 실행에 JavaScript가 필요합니다.</noscript>
 </body>

@@ -3,13 +3,13 @@ const test=require('node:test'),assert=require('node:assert/strict');
 const {Game}=require('../js/engine.js');require('../js/ai.js');
 function turn(options={}){const g=new Game({mode:'turn',ai:false,rng:()=>.999,...options});assert.equal(g.mode,'turn','turn mode must be implemented');return g;}
 function round(g){assert.equal(g.endTurn(0),true);if(!g.result)assert.equal(g.endTurn(1),true);}
-test('turn mode starts with player income and exactly one AI second-player bonus',()=>{
- const g=turn();assert.equal(g.activeSide,0);assert.equal(g.turnNumber,1);assert.deepEqual(g.resources,[[1,1,1],[1,1,1]]);
- round(g);assert.deepEqual(g.resources,[[2,2,2],[2,2,2]]);round(g);assert.deepEqual(g.resources,[[3,3,3],[3,3,3]]);
+test('turn mode starts with player income and no AI second-player bonus',()=>{
+ const g=turn();assert.equal(g.activeSide,0);assert.equal(g.turnNumber,1);assert.deepEqual(g.resources,[[1,1,1],[0,0,0]]);
+ round(g);assert.deepEqual(g.resources,[[2,2,2],[1,1,1]]);round(g);assert.deepEqual(g.resources,[[3,3,3],[2,2,2]]);
 });
 test('thinking time does not advance movement income production or AI',()=>{
  const g=turn({ai:true}),u=g.units[0];g.command([u.id],16);g.step(1000);
- assert.equal(g.time,0);assert.equal(u.tile,14);assert.deepEqual(g.resources,[[1,1,1],[1,1,1]]);assert.equal(g.units[1].path.length,0);
+ assert.equal(g.time,0);assert.equal(u.tile,14);assert.deepEqual(g.resources,[[1,1,1],[0,0,0]]);assert.equal(g.units[1].path.length,0);
 });
 test('only the active side can issue commands construct or end the turn',()=>{
  const g=turn();g.tiles[19].owner=1;g.resources[1]=[9,9,9];
@@ -17,7 +17,7 @@ test('only the active side can issue commands construct or end the turn',()=>{
 });
 test('player ends ten seconds of movement then AI receives its own start income',()=>{
  const g=turn(),u=g.units[0];g.command([u.id],16);assert.equal(u.tile,14);g.endTurn(0);
- assert.equal(u.tile,16);assert.equal(g.units[1].tile,20);assert.equal(g.activeSide,1);assert.equal(g.time,10);assert.deepEqual(g.resources,[[1,1,1],[2,2,2]]);
+ assert.equal(u.tile,16);assert.equal(g.units[1].tile,20);assert.equal(g.activeSide,1);assert.equal(g.time,10);assert.deepEqual(g.resources,[[1,1,1],[1,1,1]]);
 });
 test('inactive armies do not move on the opponents turn',()=>{
  const g=turn(),enemy=g.units[1];g.endTurn(0);g.command([enemy.id],14);g.endTurn(1);assert.equal(enemy.tile,18);
@@ -62,8 +62,8 @@ test('AI gets one planning opportunity at its turn and then returns control to t
 test('turn HQ capture ends the game at start without a realtime half-second grace window',()=>{
  const g=turn();g.units=[];g.spawnUnit(1,14,[1,1,1]);g.endTurn(0);assert.equal(g.result?.winner,1);
 });
-test('easy turn income pays AI every second own turn while the opening bonus stays intact',()=>{
- const g=turn({difficulty:'easy'});assert.deepEqual(g.resources[1],[1,1,1]);g.endTurn(0);assert.deepEqual(g.resources[1],[1,1,1]);g.endTurn(1);g.endTurn(0);assert.deepEqual(g.resources[1],[2,2,2]);
+test('easy turn income pays AI every second own turn without an opening bonus',()=>{
+ const g=turn({difficulty:'easy'});assert.deepEqual(g.resources[1],[0,0,0]);g.endTurn(0);assert.deepEqual(g.resources[1],[0,0,0]);g.endTurn(1);g.endTurn(0);assert.deepEqual(g.resources[1],[1,1,1]);
 });
 test('realtime defaults have no turn-opening income or second-player compensation',()=>{
  const g=new Game({ai:false});assert.equal(g.mode,'realtime');assert.deepEqual(g.resources,[[0,0,0],[0,0,0]]);g.step(10);assert.deepEqual(g.resources,[[1,1,1],[1,1,1]]);
