@@ -14,8 +14,9 @@
   function stats(recipe) {
     if (!validRecipe(recipe)) throw new RangeError('재료는 0 이상의 정수이며 합계는 1 이상이어야 합니다.');
     const [b,m,v] = recipe, total = b+m+v;
-    return { attack:b+3*m+v, maxHp:2*b+2*m+6*v, speed:Math.min(4,1+Math.floor(4*b/total)), tank:v/total>=0.5 };
+    return { attack:2*b+4*m+v, maxHp:10*b+10*m+40*v, speed:Math.min(4,1+Math.floor(4*b/total)), tank:v/total>=0.5 };
   }
+  const targetOrder=(a,b)=>Number(a.kind==='fort')-Number(b.kind==='fort') || Number(b.tank)-Number(a.tank) || a.arrival-b.arrival;
   const recipeKey = recipe => recipe.join('/');
   function neighbors(col, row) {
     const shift = row % 2 ? 1 : -1;
@@ -31,7 +32,7 @@
     constructor(options={}) {
       this.rng=options.rng || Math.random;
       this.mode=['turn','hq-turn'].includes(options.mode)?options.mode:'realtime';
-      this.isTurnBased=this.mode!=='realtime'; this.producedThisTurn=[0,0];
+      this.isTurnBased=this.mode!=='realtime'; this.producedThisTurn=[0,0]; this.productionWindow=0;
       this.activeSide=0; this.turnNumber=1; this.sideTurns=[0,0];
       this.difficulty=options.difficulty==='easy' ? 'easy' : 'normal';
       this.ai=options.ai!==false;
@@ -44,7 +45,7 @@
       const pool=shuffle(TYPES.flatMap(type=>Array(9).fill(type)),this.rng);
       this.tiles=Array.from({length:35},(_,id)=>({id,col:id%7,row:Math.floor(id/7),type:fixed.get(id)||pool.pop(),owner:id===14?0:id===20?1:null,baseSide:id===14?0:id===20?1:null,factory:null,capture:null,battle:null,fortBuilt:false}));
       this.spawnUnit(0,14,[1,1,1]); this.spawnUnit(1,20,[1,1,1]);
-      if (this.mode==='hq-turn') { this._createFort(0,14); this._createFort(1,20); }
+      if (this.mode!=='turn') { this._createFort(0,14); this._createFort(1,20); }
       if (this.isTurnBased) this._beginTurn(0);
     }
     log(message) { this.events.unshift({time:this.time,message}); this.events=this.events.slice(0,30); }
@@ -55,7 +56,7 @@
     getIncome(side) {
       const total=[0,0,0];
       for (const t of this.tiles) if (t.owner===side && !this.hostile(t.id,side)) {
-        if (t.type==='base') total.forEach((_,i)=>total[i]++);
+        if (t.type==='base') total.forEach((_,i)=>total[i]+=this.mode==='realtime'?1+Math.floor((this.time+EPS)/120):1);
         else total[TYPES.indexOf(t.type)]++;
       }
       return total;
@@ -88,30 +89,37 @@
     }
     _createFort(side,id) {
       const tile=this.tiles[id];
-      if (this.mode!=='hq-turn' || !tile || tile.owner!==side || tile.fortBuilt) return null;
-      const maxHp=tile.type==='base'?100:20;
-      const fort={id:'fort-'+this.nextFort++,kind:'fort',side,tile:id,attack:5,maxHp,hp:maxHp,speed:0,moveRemaining:0,attackRemaining:2,tank:false,arrival:this.nextArrival++,arrivedAt:this.time,path:[],nextAttack:0};
+      if (this.mode==='turn' || !tile || tile.owner!==side || tile.fortBuilt) return null;
+      const maxHp=200;
+      const fort={id:'fort-'+this.nextFort++,kind:'fort',side,tile:id,attack:10,maxHp,hp:maxHp,speed:0,moveRemaining:0,attackRemaining:2,tank:false,arrival:this.nextArrival++,arrivedAt:this.time,path:[],nextAttack:0};
       tile.fortBuilt=true; this.forts.push(fort); return fort;
     }
+    productionLimit(side) { return this.mode==='hq-turn'?3:this.mode==='realtime'?(side===1?3:Infinity):0; }
+    _refreshProductionWindow() {
+      if (this.mode!=='realtime') return;
+      const window=Math.floor((this.time+EPS)/10);
+      if (window!==this.productionWindow) { this.productionWindow=window; this.producedThisTurn=[0,0]; }
+    }
     produceUnit(side,recipe) {
-      if (this.mode!=='hq-turn' || ![0,1].includes(side) || side!==this.activeSide || this.result) { this.lastError='본진 생산 턴제의 자기 턴에만 생산할 수 있습니다.'; return null; }
+      this._refreshProductionWindow();
+      if (this.mode==='turn' || ![0,1].includes(side) || (this.isTurnBased && side!==this.activeSide) || this.result) { this.lastError='본진 생산 모드에서 자기 차례에 생산할 수 있습니다.'; return null; }
       const home=this.tiles.find(t=>t.baseSide===side);
       if (!home || home.owner!==side || this.hostile(home.id,side)) { this.lastError='안전한 아군 본진에서만 생산할 수 있습니다.'; return null; }
-      if (this.producedThisTurn[side]>=3) { this.lastError='한 턴에는 최대 3기까지 생산할 수 있습니다.'; return null; }
-      if (!validRecipe(recipe)) { this.lastError='재료는 0 이상의 정수, 합계는 1 이상이어야 합니다.'; return null; }
+      if (this.producedThisTurn[side]>=this.productionLimit(side)) { this.lastError='이번 생산 구간에는 최대 3기까지 생산할 수 있습니다.'; return null; }
+      if (!validRecipe(recipe) || recipe.some(n=>n<1)) { this.lastError='각 재료를 1개 이상 배분하세요.'; return null; }
       if (!this.canPay(side,recipe)) { this.lastError='유닛 생산에 필요한 자원이 부족합니다.'; return null; }
       this.pay(side,recipe);
       const unit=this.spawnUnit(side,home.id,recipe,this.symbolFor(recipe));
       this.producedThisTurn[side]++; this.lastError='';
-      this.log((side===0?'아군':'적')+' 본진 생산 · '+recipeKey(recipe)+' · 이번 턴 '+this.producedThisTurn[side]+'/3');
+      this.log((side===0?'아군':'적')+' 본진 생산 · '+recipeKey(recipe)+(this.mode==='hq-turn'?' · 이번 턴 '+this.producedThisTurn[side]+'/3':''));
       return unit;
     }
     buildFactory(side,id,recipe) {
-      if (this.mode==='hq-turn') { this.lastError='본진 생산 턴제에서는 공장을 건설하지 않습니다.'; return null; }
+      if (this.mode!=='turn') { this.lastError='공장 건설은 공장 턴제에서만 가능합니다.'; return null; }
       const t=this.tiles[id];
       if (this.isTurnBased && side!==this.activeSide) { this.lastError='자기 턴에만 건설할 수 있습니다.'; return null; }
       if (this.result) { this.lastError='종료된 게임입니다.'; return null; }
-      if (!validRecipe(recipe)) { this.lastError='재료를 0 이상의 정수로 입력하세요. 합계는 1 이상이어야 합니다.'; return null; }
+      if (!validRecipe(recipe) || recipe.some(n=>n<1)) { this.lastError='각 재료를 1개 이상 배분하세요.'; return null; }
       if (!t || t.type==='base' || t.owner!==side || t.factory || this.hostile(id,side)) { this.lastError='안전한 아군 자원 타일의 빈 공간에 건설할 수 있습니다.'; return null; }
       if (!this.canPay(side,recipe)) { this.lastError='공장 설치에 필요한 자원이 부족합니다.'; return null; }
       this.pay(side,recipe);
@@ -211,18 +219,22 @@
     _tick() {
       this._blockedDuringTick=[new Set(),new Set()];
       for (const t of this.tiles) for (let side=0;side<2;side++) if (this.hostile(t.id,side)) this._blockedDuringTick[side].add(t.id);
-      this.time=round(++this._ticks*DT);
+      this.time=round(++this._ticks*DT); this._refreshProductionWindow();
       this._move(); this._combat(); this._capture(); this._income(); this._production();
       if (this.ai && this.time+EPS>=this._nextAi) { root.BurgerAI?.update(this,1); this._nextAi=round(this.time+1); }
       this._victory();
+    }
+    moveDuration(unit,target=unit.path[0]) {
+      return 10/unit.speed*(this.mode==='realtime' && this.tiles[target]?.owner===unit.side?0.5:1);
     }
     _move() {
       // Snapshot blocked origins so simultaneous departures cannot escape a fight.
       const blocked=new Set(this.tiles.filter(t=>this.at(t.id).some(u=>u.side===0)&&this.at(t.id).some(u=>u.side===1)).map(t=>t.id));
       for (const u of this.units) {
         if (!u.path.length || blocked.has(u.tile)) continue;
+        const duration=this.moveDuration(u);
         u.moveProgress=round(u.moveProgress+DT);
-        if (u.moveProgress+EPS>=10/u.speed) { u.tile=u.path.shift(); u.moveProgress=u.path.length?round(Math.max(0,u.moveProgress-10/u.speed)):0; u.arrival=this.nextArrival++; u.arrivedAt=this.time; }
+        if (u.moveProgress+EPS>=duration) { u.tile=u.path.shift(); u.moveProgress=u.path.length?round(Math.max(0,u.moveProgress-duration)):0; u.arrival=this.nextArrival++; u.arrivedAt=this.time; }
       }
     }
     _prepareBattle(tile,groups) {
@@ -251,7 +263,7 @@
           const attackers=this.at(tile.id).filter(u=>u.side===side && u.attackRemaining>0 && (!chosen || chosen.has(u.id)))
             .sort((a,b)=>tile.battle.order[side].indexOf(a.id)-tile.battle.order[side].indexOf(b.id));
           for (const u of attackers) {
-            const target=this.at(tile.id).filter(v=>v.side!==side).sort((a,b)=>Number(b.tank)-Number(a.tank)||a.arrival-b.arrival)[0];
+            const target=this.at(tile.id).filter(v=>v.side!==side).sort((a,b)=>targetOrder(a,b))[0];
             if (!target) break;
             target.hp-=u.attack; u.attackRemaining--; attacks++;
           }
@@ -282,7 +294,7 @@
         const damage=new Map();
         // Both sides calculate against the same pre-attack health snapshot.
         for (let side=0;side<2;side++) {
-          const targets=groups[1-side].slice().sort((a,b)=>Number(b.tank)-Number(a.tank)||a.arrival-b.arrival);
+          const targets=groups[1-side].slice().sort((a,b)=>targetOrder(a,b));
           const attackers=groups[side].slice().sort((a,b)=>tile.battle.order[side].indexOf(a.id)-tile.battle.order[side].indexOf(b.id));
           for (const u of attackers) if (instant || u.nextAttack<=this.time+EPS) {
             const target=targets.find(v=>v.hp-(damage.get(v.id)||0)>0);
@@ -292,7 +304,7 @@
         }
         for (const u of groups.flat()) { u.hp-=damage.get(u.id)||0; if (u.hp<=0) dead.add(u.id); }
       }
-      if (dead.size) this.units=this.units.filter(u=>!dead.has(u.id));
+      if (dead.size) { this.units=this.units.filter(u=>!dead.has(u.id)); this.forts=this.forts.filter(f=>!dead.has(f.id)); }
       for (const tile of this.tiles) if (tile.battle && (!this.at(tile.id).some(u=>u.side===0) || !this.at(tile.id).some(u=>u.side===1))) tile.battle=null;
     }
     _capture(amount=DT,sideFilter=null) {
@@ -309,7 +321,7 @@
         if (occupants.some(u=>u.kind!=='fort' && u.side===side && u.path.length===0 && u.arrivedAt<this.time-EPS)) tile.capture.progress=round(tile.capture.progress+amount);
         if (tile.capture.progress+EPS>=10) {
           tile.owner=side; tile.factory=null; tile.capture=null;
-          if (this.mode==='hq-turn') { tile.fortBuilt=false; this._createFort(side,tile.id); }
+          if (this.mode!=='turn') { tile.fortBuilt=false; this._createFort(side,tile.id); }
           if (tile.type==='base' && tile.baseSide!==side && this.baseCaptures[side]===null) this.baseCaptures[side]=this.time;
           this.log(`${side===0?'아군':'적'} ${tile.type==='base'?'본진':'타일'} 점령 · ${tile.id+1}번`);
         }
@@ -323,6 +335,7 @@
       }
     }
     _production(amount=DT,sideFilter=null) {
+      if (this.mode!=='turn') return;
       const factories=this.tiles.filter(t=>t.factory && (sideFilter===null || t.factory.side===sideFilter)).sort((a,b)=>a.factory.id-b.factory.id);
       for (const tile of factories) {
         const f=tile.factory;

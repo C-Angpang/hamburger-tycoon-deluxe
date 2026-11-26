@@ -9,17 +9,19 @@ function game(options = {}) {
   assert.equal(typeof E.Game, 'function', 'Game simulation must be implemented');
   return new E.Game({ ai: false, rng: () => 0.999, ...options });
 }
-function empty(options) { const g = game(options); g.units = []; return g; }
+function empty(options) { const g = game(options); g.units = []; g.forts=[]; return g; }
 function owned(g, id = 17, side = 0) { const t = g.tiles[id]; t.owner = side; return t; }
+// Combat fixtures use explicit stats so balance changes cannot redefine these assertions.
+function fighter(g,side,tile,attack,hp,speed=1,tank=false){const u=g.spawnUnit(side,tile,[1,1,1]);return Object.assign(u,{attack,hp,maxHp:hp,speed,moveRemaining:speed,tank});}
 function close(actual, expected) { assert.ok(Math.abs(actual - expected) < 0.00001, `${actual} != ${expected}`); }
 
 test('preset units derive attack, health, movement and tank classification', () => {
   assert.equal(typeof E.stats, 'function', 'stats must be implemented');
   for (const [recipe, expected] of [
-    [[1,1,1], {attack:5,maxHp:10,speed:2,tank:false}],
-    [[3,1,1], {attack:7,maxHp:14,speed:3,tank:false}],
-    [[1,3,1], {attack:11,maxHp:14,speed:1,tank:false}],
-    [[1,1,3], {attack:7,maxHp:22,speed:1,tank:true}]
+    [[1,1,1], {attack:7,maxHp:60,speed:2,tank:false}],
+    [[3,1,1], {attack:11,maxHp:80,speed:3,tank:false}],
+    [[1,3,1], {attack:15,maxHp:80,speed:1,tank:false}],
+    [[1,1,3], {attack:9,maxHp:140,speed:1,tank:true}]
   ]) assert.deepEqual(E.stats(recipe), expected);
 });
 test('movement and tank boundaries include exact quarter and half ratios', () => {
@@ -29,7 +31,7 @@ test('movement and tank boundaries include exact quarter and half ratios', () =>
   assert.equal(E.stats([2,0,1]).tank,false);
 });
 test('invalid and empty recipes cannot create factories or corrupt resources', () => {
-  const g=empty(); owned(g); g.resources[0]=[100,100,100];
+  const g=empty({mode:'turn'}); owned(g); g.resources[0]=[100,100,100];
   for (const r of [[0,0,0],[-1,2,1],[1.5,1,1],[NaN,1,1],[Infinity,1,1],['1',1,1]]) assert.equal(g.buildFactory(0,17,r),null);
   assert.deepEqual(g.resources[0],[100,100,100]);
 });
@@ -57,53 +59,33 @@ test('safe isolated owned tiles earn income but hostile occupancy blocks it befo
   const g=empty(); owned(g,17); g.tiles[17].type='bread';
   assert.deepEqual(g.getIncome(0),[2,1,1]); g.spawnUnit(1,17,[0,0,1]); assert.deepEqual(g.getIncome(0),[1,1,1]);
 });
-test('factory installation pays once and supplies the first unit only after ten seconds', () => {
-  const g=empty(); owned(g); g.resources[0]=[1,1,1];
-  const f=g.buildFactory(0,17,[1,1,1]); assert.ok(f); assert.deepEqual(g.resources[0],[0,0,0]);
-  g.step(9.95); assert.equal(g.units.length,0); g.step(.05);
-  assert.equal(g.units.filter(u=>u.tile===17).length,1);
-});
-test('second production prepays immediately after completion without charging first unit twice', () => {
-  const g=empty(); owned(g); g.nextIncome=[1000,1000]; g.resources[0]=[2,2,2]; g.buildFactory(0,17,[1,1,1]);
-  g.step(10); assert.deepEqual(g.resources[0],[0,0,0]);
-  assert.equal(g.units.length,1); close(g.tiles[17].factory.progress,0);
-});
+
+
 test('unaffordable installation fails, as do neutral, occupied and already built tiles', () => {
-  const g=empty(); g.resources[0]=[10,10,10]; assert.equal(g.buildFactory(0,17,[1,1,1]),null);
+  const g=empty({mode:'turn'}); g.resources[0]=[10,10,10]; assert.equal(g.buildFactory(0,17,[1,1,1]),null);
   owned(g); g.spawnUnit(1,17,[0,0,10]); assert.equal(g.buildFactory(0,17,[1,1,1]),null);
   g.units=[]; assert.ok(g.buildFactory(0,17,[1,1,1])); assert.equal(g.buildFactory(0,17,[1,1,1]),null);
   owned(g,18); assert.equal(g.buildFactory(0,18,[20,20,20]),null);
 });
-test('waiting factory starts at funding time and waits a full ten seconds', () => {
-  const g=empty(); owned(g); g.resources[0]=[2,2,2]; const f=g.buildFactory(0,17,[2,2,2]); g.resources[0]=[0,0,0];
-  g.step(10); assert.equal(g.units.length,1); assert.equal(f.progress,null);
-  g.step(2); g.resources[0]=[2,2,2]; g.step(.05); close(f.progress,0);
-  g.step(9.95); assert.equal(g.units.length,1); g.step(.05); assert.equal(g.units.length,2);
-});
-test('blocked factory keeps six seconds of progress and finishes four seconds after safety returns', () => {
-  const g=empty(); owned(g); g.resources[0]=[1,1,1]; const f=g.buildFactory(0,17,[1,1,1]); g.step(6);
-  g.spawnUnit(1,17,[0,0,100]); g.step(3); close(f.progress,6);
-  g.units=[]; g.step(4); assert.equal(g.units.length,1);
-});
+
+
 test('unaffordable earlier factory does not starve later affordable factory', () => {
-  const g=empty(); owned(g,17); owned(g,18); g.resources[0]=[12,12,12];
+  const g=empty({mode:'turn'}); owned(g,17); owned(g,18); g.resources[0]=[12,12,12];
   const a=g.buildFactory(0,17,[10,10,10]); const b=g.buildFactory(0,18,[2,2,2]); a.progress=null; b.progress=null;
-  g.resources[0]=[2,2,2]; g.step(.05); assert.equal(a.progress,null); close(b.progress,0); assert.deepEqual(g.resources[0],[0,0,0]);
+  g.resources[0]=[2,2,2]; g._production(0,0); assert.equal(a.progress,null); close(b.progress,0); assert.deepEqual(g.resources[0],[0,0,0]);
 });
 test('same recipe shares symbol across factories while different quantities never share it', () => {
-  const g=empty(); g.resources[0]=[10,10,10]; [17,18,19].forEach(id=>owned(g,id));
+  const g=empty({mode:'turn'}); g.resources[0]=[10,10,10]; [17,18,19].forEach(id=>owned(g,id));
   const a=g.buildFactory(0,17,[1,1,1]), b=g.buildFactory(0,18,[1,1,1]), c=g.buildFactory(0,19,[2,2,2]);
   assert.equal(a.symbol,b.symbol); assert.notEqual(a.symbol,c.symbol);
 });
 test('demolition discards prepaid material and preserves recipe symbol identity', () => {
-  const g=empty(); owned(g); g.resources[0]=[2,2,2]; const first=g.buildFactory(0,17,[1,1,1]);
+  const g=empty({mode:'turn'}); owned(g); g.resources[0]=[2,2,2]; const first=g.buildFactory(0,17,[1,1,1]);
   assert.equal(g.demolishFactory(0,17),true); assert.deepEqual(g.resources[0],[1,1,1]);
   const next=g.buildFactory(0,17,[1,1,1]); assert.equal(first.symbol,next.symbol);
 });
-test('capture needs ten seconds and destroys the former owners factory', () => {
-  const g=empty(); owned(g,17,1); g.resources[1]=[1,1,1]; g.buildFactory(1,17,[1,1,1]); g.spawnUnit(0,17,[1,1,1]);
-  g.step(9.95); assert.equal(g.tiles[17].owner,1); g.step(.05); assert.equal(g.tiles[17].owner,0); assert.equal(g.tiles[17].factory,null);
-});
+test('capture destroys the former owners factory in the retained factory turn mode',()=>{const g=empty({mode:'turn'});owned(g,17);g.resources[0]=[1,1,1];assert.ok(g.buildFactory(0,17,[1,1,1]));g.spawnUnit(1,17,[1,1,1]);g.endTurn(0);assert.equal(g.tiles[17].owner,1);assert.equal(g.tiles[17].factory,null);});
+
 test('capture pauses during battle and resumes from prior progress', () => {
   const g=empty(); g.spawnUnit(0,17,[0,0,100]); g.step(4); close(g.tiles[17].capture.progress,4);
   g.spawnUnit(1,17,[0,0,100]); g.step(2); close(g.tiles[17].capture.progress,4);
@@ -118,19 +100,12 @@ test('units can cross neutral intermediate tiles without capturing them', () => 
   g.step(5); assert.equal(u.tile,15); assert.equal(g.tiles[15].owner,null);
   g.step(5); assert.equal(u.tile,16); assert.equal(g.tiles[15].owner,null);
 });
-test('combat attacks immediately, then five seconds later with simultaneous deaths', () => {
-  const g=empty(); g.spawnUnit(0,17,[1,1,1]); g.spawnUnit(1,17,[1,1,1]);
-  g.step(.05); assert.deepEqual(g.units.map(u=>u.hp),[5,5]); g.step(4.95); assert.equal(g.units.length,2); g.step(.05); assert.equal(g.units.length,0);
-});
-test('tanks take damage before earlier non-tank arrivals', () => {
-  const g=empty(); g.spawnUnit(0,17,[1,0,10]); const normal=g.spawnUnit(1,17,[1,1,0]); const tank=g.spawnUnit(1,17,[1,0,3]);
-  g.step(.05); assert.equal(normal.hp,4); assert.equal(tank.hp,9);
-});
-test('same-side attacks retarget after a kill but never carry overflow damage', () => {
-  const g=empty(); g.spawnUnit(0,17,[2,3,0]); g.spawnUnit(0,17,[2,1,0]);
-  g.spawnUnit(1,17,[1,1,1]); const second=g.spawnUnit(1,17,[5,0,0]); g.step(.05);
-  assert.equal(second.hp,5); assert.equal(g.units.filter(u=>u.side===0).length,1);
-});
+test('combat attacks immediately, then five seconds later with simultaneous deaths',()=>{const g=empty();fighter(g,0,17,5,10);fighter(g,1,17,5,10);g.step(.05);assert.deepEqual(g.units.map(u=>u.hp),[5,5]);g.step(4.95);assert.equal(g.units.length,2);g.step(.05);assert.equal(g.units.length,0);});
+
+test('tanks take damage before earlier non-tank arrivals',()=>{const g=empty();fighter(g,0,17,11,100);const normal=fighter(g,1,17,1,4),tank=fighter(g,1,17,1,20,1,true);g.step(.05);assert.equal(normal.hp,4);assert.equal(tank.hp,9);});
+
+test('same-side attacks retarget after a kill but never carry overflow damage',()=>{const g=empty();fighter(g,0,17,10,100);fighter(g,0,17,5,100);fighter(g,1,17,1,7);const second=fighter(g,1,17,1,10);g.step(.05);assert.equal(second.hp,5);});
+
 test('combat prevents retreat commands', () => {
   const g=empty(); const u=g.spawnUnit(0,17,[0,0,10]); g.spawnUnit(1,17,[0,0,10]); assert.equal(g.command([u.id],18),0);
 });
@@ -156,7 +131,7 @@ test('AI expands from its own base toward nearby unowned cells', () => {
   assert.equal(g.distance(20,unit.destination),1);
 });
 test('AI builds affordable recipes whose summed demand does not exceed income', () => {
-  const g=empty(); [12,19,26].forEach(id=>owned(g,id,1)); g.resources[1]=[10,10,10];
+  const g=empty({mode:'turn'}); [12,19,26].forEach(id=>owned(g,id,1)); g.resources[1]=[10,10,10];g.activeSide=1;
   const AI=require('../js/ai.js'); AI.update(g,1);
   const factories=g.tiles.filter(t=>t.factory?.side===1); assert.ok(factories.length>0); assert.ok(factories.length<=3);
   assert.deepEqual(g.getExpense(1),[2,2,2]);
@@ -179,44 +154,21 @@ test('moving away pauses existing capture until the last unit actually leaves', 
   const g=empty(); const u=g.spawnUnit(0,17,[1,1,1]); g.step(4); g.command([u.id],18); g.step(.05);
   close(g.tiles[17].capture.progress,4); g.command([u.id],17); g.step(6); assert.equal(g.tiles[17].owner,0);
 });
-test('same-tick arriving attackers retain entry order instead of being shuffled', () => {
-  const g=empty({rng:()=>0});
-  const a=g.spawnUnit(0,16,[0,3,2]), b=g.spawnUnit(0,16,[0,1,2]);
-  g.spawnUnit(1,17,[1,1,1]); const target=g.spawnUnit(1,17,[5,0,0]);
-  g.command([a.id,b.id],17); a.moveProgress=10/a.speed-.05; b.moveProgress=10/b.speed-.05; g.step(.05);
-  assert.equal(target.hp,5);
-});
-test('a new battle resets immediate attack even one tick after the preceding battle ended', () => {
-  const g=empty(); const guard=g.spawnUnit(0,17,[4,0,1]); g.spawnUnit(1,17,[1,0,0]); g.step(.05);
-  const next=g.spawnUnit(1,17,[1,0,0]); g.step(.05); assert.ok(!g.units.includes(next)); assert.equal(guard.hp,12);
-});
-test('the instant combat ends does not award prior unsafe time to capture', () => {
-  const g=empty(); g.spawnUnit(0,17,[1,0,1]); g.step(4); g.spawnUnit(1,17,[0,0,1]);
-  g.step(10.05); close(g.tiles[17].capture.progress,4); g.step(5.95); assert.equal(g.tiles[17].owner,null);
-  g.step(.05); assert.equal(g.tiles[17].owner,0);
-});
-test('the instant combat ends does not award prior unsafe time to factory production', () => {
-  const g=empty(); owned(g); g.resources[0]=[1,1,1]; const f=g.buildFactory(0,17,[1,1,1]); g.step(6);
-  g.spawnUnit(0,17,[1,0,1]); g.spawnUnit(1,17,[0,0,1]); g.step(10.05); close(f.progress,6);
-  g.step(3.95); assert.equal(g.units.length,1); g.step(.05); assert.equal(g.units.length,2);
-});
-test('easy AI compares twenty-second income against ten-second production demand', () => {
-  const g=empty({difficulty:'easy'}); owned(g,19,1); g.resources[1]=[10,10,10];
-  const AI=require('../js/ai.js'); AI.update(g,1); assert.deepEqual(g.getExpense(1),[0,1,0]);
-});
-test('resource flow records installation and actual production payments instead of nominal demand', () => {
-  const g=empty(); owned(g); g.nextIncome=[1000,1000]; g.resources[0]=[1,1,1];
-  assert.equal(typeof g.getResourceFlow,'function'); g.buildFactory(0,17,[1,1,1]);
-  assert.deepEqual(g.getResourceFlow(0).spent,[1,1,1]); g.step(10.05);
-  assert.deepEqual(g.getResourceFlow(0).spent,[0,0,0]); assert.deepEqual(g.getResourceFlow(0).earned,[0,0,0]);
-});
-test('actual income and later prepaid production are included in the visible flow window', () => {
-  const g=empty(); owned(g,15); g.resources[0]=[1,1,1]; g.buildFactory(0,15,[1,1,1]); g.step(10.05);
-  const flow=g.getResourceFlow(0); assert.deepEqual(flow.earned,[1,2,1]); assert.deepEqual(flow.spent,[1,1,1]);
-});
+test('same-tick arriving attackers retain entry order instead of being shuffled',()=>{const g=empty({rng:()=>0});const a=fighter(g,0,16,10,100),b=fighter(g,0,16,5,100);fighter(g,1,17,1,7);const target=fighter(g,1,17,1,10);g.command([a.id,b.id],17);a.moveProgress=9.95;b.moveProgress=9.95;g.step(.05);assert.equal(target.hp,5);});
+
+test('a new battle resets immediate attack even one tick after the preceding battle ended',()=>{const g=empty();const guard=fighter(g,0,17,5,100);fighter(g,1,17,1,2);g.step(.05);const next=fighter(g,1,17,1,2);g.step(.05);assert.ok(!g.units.includes(next));assert.equal(guard.hp,98);});
+
+test('the instant combat ends does not award prior unsafe time to capture',()=>{const g=empty();fighter(g,0,17,3,100);g.step(4);fighter(g,1,17,1,9);g.step(10.05);close(g.tiles[17].capture.progress,4);g.step(5.95);assert.equal(g.tiles[17].owner,null);g.step(.05);assert.equal(g.tiles[17].owner,0);});
+
+test('factory AI never builds zero-ingredient recipes when easy income cannot fund all kinds',()=>{const g=empty({mode:'turn',difficulty:'easy'});g.activeSide=1;owned(g,19,1);g.resources[1]=[10,10,10];require('../js/ai.js').update(g,1);assert.deepEqual(g.getExpense(1),[0,0,0]);});
+
+test('resource flow records paid factory installation and no unaffordable nominal demand',()=>{const g=empty({mode:'turn'});owned(g);g.resources[0]=[1,1,1];g.buildFactory(0,17,[1,1,1]);assert.deepEqual(g.getResourceFlow(0).spent,[1,1,1]);g.time=10.05;assert.deepEqual(g.getResourceFlow(0).spent,[0,0,0]);});
+
+test('actual turn income and prepaid production are included in the visible flow window',()=>{const g=empty({mode:'turn'});owned(g,15);g.resources[0]=[1,1,1];g.buildFactory(0,15,[1,1,1]);g.endTurn(0);g.endTurn(1);const flow=g.getResourceFlow(0);assert.deepEqual(flow.earned,[1,2,1]);assert.deepEqual(flow.spent,[1,1,1]);});
+
 test('speed-three movement carries fractional crossing time across a three-tile path', () => {
   const g=empty(); const u=g.spawnUnit(0,14,[3,1,1]); g.command([u.id],17); g.step(10); assert.equal(u.tile,17);
 });
 
-test("every valid single ingredient has positive attack and updated health",()=>{for(const [r,a,h] of [[[1,0,0],1,2],[[0,1,0],3,2],[[0,0,1],1,6]]){assert.equal(E.stats(r).attack,a);assert.equal(E.stats(r).maxHp,h);}});
+test("every valid single ingredient has positive attack and updated health",()=>{for(const [r,a,h] of [[[1,0,0],2,10],[[0,1,0],4,10],[[0,0,1],1,40]]){assert.equal(E.stats(r).attack,a);assert.equal(E.stats(r).maxHp,h);}});
 

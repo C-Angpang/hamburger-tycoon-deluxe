@@ -10,21 +10,10 @@
     const cycle=side===1 && game.difficulty==='easy'?20:10;
     const income=game.getIncome(side).map(n=>Math.floor(n*10/cycle)), expense=game.getExpense(side);
     const demand=income.map((n,i)=>Math.max(0,n-expense[i]));
-    const total=demand.reduce((a,b)=>a+b,0); if (!total) return;
-    const recipes=[];
-    // Equal income usually yields equal recipes; unequal income can be split freely.
-    if (demand.every(n=>n===demand[0]) && demand[0]>0 && game.rng()<0.7) {
-      const count=1+Math.floor(game.rng()*Math.min(free.length,demand[0]));
-      const shares=Array(count).fill(0);
-      for (let i=0;i<demand[0];i++) shares[i<count?i:Math.floor(game.rng()*count)]++;
-      recipes.push(...shares.map(n=>[n,n,n]));
-    } else {
-      const count=1+Math.floor(game.rng()*Math.min(free.length,total));
-      const tokens=demand.flatMap((n,i)=>Array(n).fill(i));
-      for (let i=tokens.length-1;i>0;i--) { const j=Math.floor(game.rng()*(i+1)); [tokens[i],tokens[j]]=[tokens[j],tokens[i]]; }
-      for (let i=0;i<count;i++) recipes.push([0,0,0]);
-      tokens.forEach((kind,i)=>recipes[i<count?i:Math.floor(game.rng()*count)][kind]++);
-    }
+    if (demand.some(n=>n<1)) return;
+    const count=1+Math.floor(game.rng()*Math.min(free.length,...demand));
+    const recipes=Array.from({length:count},()=>[1,1,1]);
+    demand.forEach((n,kind)=>{for(let i=count;i<n;i++) recipes[Math.floor(game.rng()*count)][kind]++;});
     const sites=free.slice();
     for (const recipe of recipes) {
       if (!sites.length) break;
@@ -33,9 +22,10 @@
     }
   }
   function recruit(game,side) {
-    const stock=game.resources[side], positive=stock.filter(n=>n>0);
-    if (!positive.length || game.producedThisTurn[side]>=3) return;
-    const maximum=Math.min(3-game.producedThisTurn[side],...positive);
+    game._refreshProductionWindow();
+    const stock=game.resources[side];
+    if (stock.some(n=>n<1) || game.producedThisTurn[side]>=game.productionLimit(side)) return;
+    const maximum=Math.min(3,game.productionLimit(side)-game.producedThisTurn[side],...stock);
     const count=1+Math.min(maximum-1,Math.floor(game.rng()*maximum));
     for (let left=count;left>0;left--) {
       const recipe=game.resources[side].map(n=>Math.floor(n/left));
@@ -72,7 +62,7 @@
       if (game.hostile(target.id,side)) u.aiCommit=target.id;
     }
   }
-  function update(game,side=1) { if (game.result || (game.isTurnBased && side!==game.activeSide)) return; if(game.mode==='hq-turn') recruit(game,side); else build(game,side); move(game,side); }
+  function update(game,side=1) { if (game.result || (game.isTurnBased && side!==game.activeSide)) return; if(game.mode!=='turn') recruit(game,side); else build(game,side); move(game,side); }
   return {update};
 });
 

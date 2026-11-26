@@ -42,18 +42,18 @@ test('funding a waiting factory starts production and does not instantly finish 
 });
 test('turn combat resolves completely and victors use remaining movement toward their target',()=>{
  const g=turn(),u=g.units[0];g.units=g.units.filter(v=>v.side===0);g.spawnUnit(1,15,[1,0,0]);g.command([u.id],16);g.endTurn(0);
- assert.equal(g.units.filter(v=>v.side===1).length,0);assert.equal(u.hp,9);assert.equal(u.tile,16);assert.equal(u.path.length,0);assert.ok(g.tiles.every(t=>!t.battle));
+ assert.equal(g.units.filter(v=>v.side===1).length,0);assert.equal(u.hp,56);assert.equal(u.tile,16);assert.equal(u.path.length,0);assert.ok(g.tiles.every(t=>!t.battle));
 });
 test('a defeated moving unit cannot pass through the battle to its destination',()=>{
  const g=turn(),u=g.units[0];g.units=g.units.filter(v=>v.side===0);const guard=g.spawnUnit(1,15,[0,0,100]);g.command([u.id],16);g.endTurn(0);
- assert.ok(!g.units.includes(u));assert.equal(guard.hp,595);assert.equal(guard.tile,15);
+ assert.ok(!g.units.includes(u));assert.equal(guard.hp,3993);assert.equal(guard.tile,15);
 });
 test('equal opposing units can both die within the same turn battle',()=>{
  const g=turn(),u=g.units[0];g.units=g.units.filter(v=>v.side===0);g.spawnUnit(1,15,[1,1,1]);g.command([u.id],16);g.endTurn(0);assert.equal(g.units.length,0);
 });
 test('units arriving at the same event join combat together in entry order',()=>{
  const g=turn();g.units=[];const a=g.spawnUnit(0,16,[0,3,2]),b=g.spawnUnit(0,16,[0,1,2]);g.spawnUnit(1,17,[1,1,1]);g.spawnUnit(1,17,[5,0,0]);
- g.command([a.id,b.id],17);g.endTurn(0);assert.equal(g.units.filter(u=>u.side===1).length,0);assert.ok(g.units.includes(a));assert.equal(a.hp,18);assert.ok(!g.units.includes(b));
+ g.command([a.id,b.id],17);g.endTurn(0);assert.equal(g.units.filter(u=>u.side===1).length,0);assert.ok(g.units.includes(a));assert.equal(a.hp,110);assert.equal(b.hp,9);assert.ok(g.units.includes(b));
 });
 test('AI gets one planning opportunity at its turn and then returns control to the player',()=>{
  const g=turn({ai:true});assert.equal(g.units[1].path.length,0);g.endTurn(0);assert.equal(g.activeSide,1);assert.ok(g.units[1].path.length>0);

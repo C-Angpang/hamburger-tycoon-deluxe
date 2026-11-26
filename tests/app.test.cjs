@@ -20,16 +20,16 @@ function appHarness(mode='realtime'){
   let currentGame,frame;
   class ObservableGame extends Engine.Game { constructor(options){super({...options,ai:false});currentGame=this;} }
   const document={activeElement:null,getElementById:element,querySelectorAll(){return [];},querySelector(){return [...elements.values()].find(e=>e.open)||null;},addEventListener(){}};
-  const context={document,window:{BurgerGame:{...Engine,Game:ObservableGame},addEventListener(){}},performance:{now:()=>0},requestAnimationFrame(fn){frame=fn;},DOMPoint:class{constructor(x,y){this.x=x;this.y=y;}matrixTransform(){return this;}}};
+  const context={document,window:{BurgerGame:{...Engine,Game:ObservableGame},BurgerRecipe:require('../js/recipe-controls.js'),BurgerFlags:require('../js/flags.js'),addEventListener(){}},performance:{now:()=>0},requestAnimationFrame(fn){frame=fn;},DOMPoint:class{constructor(x,y){this.x=x;this.y=y;}matrixTransform(){return this;}}};
   vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../js/app.js'),'utf8'),context);
   element('difficulty').value='normal';element('game-mode').value=mode;element('start-button').listeners.click();
   return {element,get game(){return currentGame;},frame(time){frame(time);}};
 }
 test('drag release remains usable when production adds a unit between paints',()=>{
-  const h=appHarness(),g=h.game;g.tiles[15].owner=0;g.resources[0]=[1,1,1];g.buildFactory(0,15,[1,1,1]);h.frame(9950);
+  const h=appHarness(),g=h.game;g.resources[1]=[1,1,1];h.frame(9950);
   const board=h.element('board');
   const event=(x,y)=>({button:0,clientX:x,clientY:y,pointerId:1,shiftKey:false,target:{closest(){return null;}},preventDefault(){}});
-  board.listeners.pointerdown(event(0,240));board.listeners.pointermove(event(300,400));h.frame(10005);
+  board.listeners.pointerdown(event(0,240));board.listeners.pointermove(event(300,400));g.produceUnit(1,[1,1,1]);h.frame(10005);
   assert.equal(g.units.length,3);
   assert.doesNotThrow(()=>board.listeners.pointerup(event(300,400)));
   assert.equal(h.element('selected-count').textContent,'1기');
@@ -40,7 +40,7 @@ test('drag release remains usable when production adds a unit between paints',()
 function groupMarkup(h,kind,id){
   const key=kind==='unit'?'data-unit':'data-tile';
   const found=h.element('board').innerHTML.match(new RegExp('<g[^>]*'+key+'="'+id+'"[^>]*>([\\s\\S]*?)</g>'));
-  assert.ok(found,`${kind} ${id} must be visible`);return found[1];
+  assert.ok(found,`${kind} ${id} must be visible`);return found[0];
 }
 function attributes(markup,tag){
   const found=markup.match(new RegExp('<'+tag+'\\b[^>]*>'));assert.ok(found,tag+' must be rendered');
@@ -87,7 +87,7 @@ test('opposite-direction moving flags stay visually separated when passing on on
   const pa=attributes(groupMarkup(h,'unit',a.id),'rect'),pb=attributes(groupMarkup(h,'unit',b.id),'rect');
   const separated=pa.x+pa.width<=pb.x||pb.x+pb.width<=pa.x||pa.y+pa.height<=pb.y||pb.y+pb.height<=pa.y;
   assert.ok(separated,'opposite traffic must keep individually selectable, nonoverlapping flags');
-  assert.equal(a.tile,14);assert.equal(b.tile,15);assert.equal(a.hp,10);assert.equal(b.hp,10);
+  assert.equal(a.tile,14);assert.equal(b.tile,15);assert.equal(a.hp,60);assert.equal(b.hp,60);
 });
 
 test('turn UI freezes planning time and presents an enabled end-turn button',()=>{
@@ -121,22 +121,37 @@ test('HQ production dialog immediately produces exactly one selected movable uni
 test('HQ production UI disables a fourth production and reenables on the next own turn',()=>{const h=appHarness('hq-turn');h.game.resources[0]=[9,9,9];for(let i=0;i<3;i++){h.element('produce-button').listeners.click();h.element('confirm-factory').listeners.click();}assert.equal(h.element('produce-button').disabled,true);assert.match(h.element('production-count').textContent,/3.*3/);h.element('end-turn-button').listeners.click();h.frame(500);assert.equal(h.element('produce-button').disabled,false);assert.match(h.element('production-count').textContent,/0.*3/);});
 test('HQ right-click moves immediately and displays the reduced remaining budget on info and flag',()=>{const h=appHarness('hq-turn'),u=h.game.units[0];h.element('board').listeners.contextmenu({clientX:200,clientY:380,preventDefault(){},target:{closest(){return null;}}});assert.equal(u.tile,15);assert.equal(u.moveRemaining,1);assert.match(h.element('unit-info').innerHTML,/남은 이동력.*1 [/] 2/s);assert.match(groupMarkup(h,'unit',u.id),/남은 이동력 1[/]2/);assert.doesNotMatch(h.element('toast').textContent,/예약/);assert.equal(h.game.turnNumber,1);});
 test('HQ help and start descriptions explain manual capped production without old bonus copy',()=>{const h=appHarness('hq-turn');h.element('game-mode').listeners.change();assert.match(h.element('mode-description').textContent,/본진/);assert.match(h.element('help-turn-rules').textContent,/즉시/);assert.match(h.element('help-production-description').textContent,/3기/);assert.doesNotMatch(h.element('help-result-rules').textContent,/붉은 공장/);assert.doesNotMatch(h.element('mode-description').textContent,/보너스/);});
-test('factory comparison modes keep HQ production controls hidden and have no bonus help',()=>{for(const mode of ['turn','realtime']){const h=appHarness(mode);h.element('game-mode').listeners.change();assert.equal(h.element('hq-production-panel').hidden,true);assert.doesNotMatch(h.element('mode-description').textContent,/보너스/);assert.doesNotMatch(h.element('help-turn-rules').textContent,/보너스/);}});
+test('factory comparison modes keep HQ production controls hidden and have no bonus help',()=>{for(const mode of ['turn']){const h=appHarness(mode);h.element('game-mode').listeners.change();assert.equal(h.element('hq-production-panel').hidden,true);assert.doesNotMatch(h.element('mode-description').textContent,/보너스/);assert.doesNotMatch(h.element('help-turn-rules').textContent,/보너스/);}});
 
 
-test('HQ renders home forts as separate fixed icons and shows 5/100 tile stats',()=>{
- const h=appHarness('hq-turn');assert.equal(h.game.forts.length,2);assert.equal([...h.element('board').innerHTML.matchAll(/data-fort=/g)].length,2);assert.match(h.element('tile-info').innerHTML,/요새/);assert.match(h.element('tile-info').innerHTML,/100 [/] 100/);assert.match(h.element('tile-info').innerHTML,/공격력 5/);assert.equal([...h.element('board').innerHTML.matchAll(/data-unit=/g)].length,h.game.units.length);
+test('HQ renders home forts as separate fixed icons and shows 10/200 tile stats',()=>{
+ const h=appHarness('hq-turn');assert.equal(h.game.forts.length,2);assert.equal([...h.element('board').innerHTML.matchAll(/data-fort=/g)].length,2);assert.match(h.element('tile-info').innerHTML,/요새/);assert.match(h.element('tile-info').innerHTML,/200 [/] 200/);assert.match(h.element('tile-info').innerHTML,/공격력 10/);assert.equal([...h.element('board').innerHTML.matchAll(/data-unit=/g)].length,h.game.units.length);
 });
-test('captured resource tile displays one 5/20 fort independently of mobile flags',()=>{
+test('captured resource tile displays one 10/200 fort independently of mobile flags',()=>{
  const h=appHarness('hq-turn'),g=h.game;g.command([g.units[0].id],15);g.endTurn(0);g.endTurn(1);h.frame(1000);const f=g.forts.find(f=>f.tile===15);assert.ok(f);assert.ok(h.element('board').innerHTML.includes('data-fort="'+f.id+'"'));assert.equal([...h.element('board').innerHTML.matchAll(/data-unit=/g)].length,g.units.length);
- h.element('board').listeners.keydown({key:'Enter',preventDefault(){},target:{closest(selector){return selector==='[data-tile]'?{dataset:{tile:'15'}}:null;}}});assert.match(h.element('tile-info').innerHTML,/20 [/] 20/);assert.match(h.element('unit-info').innerHTML,/아군 #1/);
+ h.element('board').listeners.keydown({key:'Enter',preventDefault(){},target:{closest(selector){return selector==='[data-tile]'?{dataset:{tile:'15'}}:null;}}});assert.match(h.element('tile-info').innerHTML,/200 [/] 200/);assert.match(h.element('unit-info').innerHTML,/아군 #1/);
 });
 test('HQ unit detail exposes remaining attacks and battle stays visible after its two attacks',()=>{
- const h=appHarness('hq-turn'),g=h.game,u=g.units[0];assert.match(h.element('unit-info').innerHTML,/남은 공격.*2 [/] 2/s);g.units=[u];const enemy=g.spawnUnit(1,15,[0,0,100]);g.command([u.id],16);h.frame(1000);assert.equal(u.hp,10);assert.equal(enemy.hp,590);assert.match(h.element('unit-info').innerHTML,/남은 공격.*0 [/] 2/s);assert.match(groupMarkup(h,'tile',15),/교전 중/);assert.equal(u.tile,15);
+ const h=appHarness('hq-turn'),g=h.game,u=g.units[0];assert.match(h.element('unit-info').innerHTML,/남은 공격.*2 [/] 2/s);g.units=[u];const enemy=g.spawnUnit(1,15,[0,0,100]);g.command([u.id],16);h.frame(1000);assert.equal(u.hp,60);assert.equal(enemy.hp,3986);assert.match(h.element('unit-info').innerHTML,/남은 공격.*0 [/] 2/s);assert.match(groupMarkup(h,'tile',15),/교전 중/);assert.equal(u.tile,15);
 });
 test('HQ help explains active-side attacks, fresh reinforcement and fixed fort rebuilding rules',()=>{
  const h=appHarness('hq-turn');assert.match(h.element('help-turn-rules').textContent,/현재.*진영/);assert.match(h.element('help-turn-rules').textContent,/2회/);assert.match(h.element('help-turn-rules').textContent,/증원/);assert.match(h.element('help-turn-rules').textContent,/요새/);assert.doesNotMatch(h.element('help-turn-rules').textContent,/공격 교환/);
 });
 test('factory modes show no fort icons and retain original complete exchange battles',()=>{
- for(const mode of ['turn','realtime']){const h=appHarness(mode);assert.doesNotMatch(h.element('board').innerHTML,/data-fort=/);assert.doesNotMatch(h.element('unit-info').innerHTML,/남은 공격/);}
+ for(const mode of ['turn']){const h=appHarness(mode);assert.doesNotMatch(h.element('board').innerHTML,/data-fort=/);assert.doesNotMatch(h.element('unit-info').innerHTML,/남은 공격/);}
 });
+
+
+test('realtime offers unlimited HQ production and no factory actions after its first income',()=>{const h=appHarness();assert.equal(h.element('hq-production-panel').hidden,false);assert.equal(h.element('produce-button').disabled,true);h.frame(10000);assert.equal(h.element('produce-button').disabled,false);assert.match(h.element('production-count').textContent,/제한 없음/);assert.equal(h.element('build-button').hidden,true);h.element('produce-button').listeners.click();assert.match(h.element('factory-timing-note').textContent,/즉시/);});
+test('recipe window shows stock and +5 clamps at stock while external +/- cannot reach zero',()=>{const h=appHarness('hq-turn');h.game.resources[0]=[9,9,4];h.element('produce-button').listeners.click();assert.match(h.element('recipe-stock-2').textContent,/4/);h.element('recipe-add5-2').listeners.click();assert.equal(h.element('recipe-2').value,'4');assert.equal(h.element('recipe-up-2').disabled,true);h.element('recipe-down-2').listeners.click();assert.equal(h.element('recipe-2').value,'3');for(let i=0;i<9;i++)h.element('recipe-down-2').listeners.click();assert.equal(h.element('recipe-2').value,'1');h.element('recipe-0').value='99';h.element('recipe-0').listeners.input();assert.equal(h.element('recipe-0').value,'9');});
+test('a zero stock resource disables production instead of allowing a missing ingredient',()=>{const h=appHarness('hq-turn');h.game.resources[0]=[9,9,0];h.frame(1000);assert.equal(h.element('produce-button').disabled,true);});
+test('production window no longer has presets and has external vertical adjustment buttons',()=>{const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');assert.doesNotMatch(html,/data-preset/);for(let i=0;i<3;i++){assert.ok(html.indexOf('id="recipe-up-'+i+'"')<html.indexOf('id="recipe-'+i+'"'));assert.ok(html.indexOf('id="recipe-down-'+i+'"')>html.indexOf('id="recipe-'+i+'"'));assert.ok(html.includes('id="recipe-add5-'+i+'"'));}});
+test('rendered flags use four distinct shapes and increasing bounding sizes',()=>{const h=appHarness('hq-turn'),g=h.game;g.units=[];for(const r of [[1,1,1],[2,1,1],[7,1,1],[14,1,1]])g.spawnUnit(0,14,r);h.frame(1000);const shapes=['triangle','square','pentagon','star'];g.units.forEach((u,i)=>{const markup=groupMarkup(h,'unit',u.id);assert.ok(markup.includes('data-shape="'+shapes[i]+'"'));assert.equal(attributes(markup,'rect').width,[18,23,28,34][i]);assert.match(markup,/clip-path/);});});
+
+test('large and small opposite-direction flags remain separately selectable',()=>{const h=appHarness(),g=h.game;g.units=[];const a=g.spawnUnit(0,14,[14,1,1]),b=g.spawnUnit(1,15,[1,1,1]);g.command([a.id],15);g.command([b.id],14);h.frame(1250);const pa=attributes(groupMarkup(h,'unit',a.id),'rect'),pb=attributes(groupMarkup(h,'unit',b.id),'rect');assert.ok(pa.x+pa.width<=pb.x||pb.x+pb.width<=pa.x||pa.y+pa.height<=pb.y||pb.y+pb.height<=pa.y);});
+
+test('realtime guidance mentions HQ production and current growing base income without factory advice',()=>{const h=appHarness(),g=h.game;g.time=240;g._ticks=4800;h.element('board').listeners.keydown({key:'Enter',preventDefault(){},target:{closest(selector){return selector==='[data-tile]'?{dataset:{tile:'14'}}:null;}}});assert.match(h.element('tile-info').innerHTML,/3 [/] 3 [/] 3/);assert.doesNotMatch(h.element('help-result-rules').textContent,/붉은 공장/);g.tiles[15].owner=0;h.element('board').listeners.keydown({key:'Enter',preventDefault(){},target:{closest(selector){return selector==='[data-tile]'?{dataset:{tile:'15'}}:null;}}});assert.doesNotMatch(h.element('tile-info').innerHTML,/공장을 건설/);assert.match(h.element('tile-info').innerHTML,/본진/);});
+
+test('four large moving flags have disjoint hit boxes on horizontal and diagonal roads',()=>{for(const target of [15,7]){const h=appHarness(),g=h.game;g.units=[];const units=Array.from({length:4},()=>g.spawnUnit(0,14,[14,1,1]));g.command(units.map(u=>u.id),target);h.frame(1250);const boxes=units.map(u=>attributes(groupMarkup(h,'unit',u.id),'rect'));for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];assert.ok(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y,'road '+target+' flags '+i+'/'+j+' overlap');}}});
+
+test('friendly travel flag reaches the road midpoint in half the usual wall time',()=>{const h=appHarness(),g=h.game,u=g.units[0];g.tiles[15].owner=0;g.command([u.id],15);h.frame(1250);const pole=attributes(groupMarkup(h,'unit',u.id),'line');assert.ok(Math.abs(pole.x2-161)<.01);assert.equal(u.tile,14);h.frame(2500);assert.equal(u.tile,15);});
