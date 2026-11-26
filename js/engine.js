@@ -11,10 +11,11 @@
   function validRecipe(recipe) {
     return Array.isArray(recipe) && recipe.length === 3 && recipe.every(n => Number.isSafeInteger(n) && n >= 0) && Number.isSafeInteger(recipe.reduce((a,b) => a+b, 0)) && recipe.reduce((a,b) => a+b, 0) > 0;
   }
+  function validProductionRecipe(recipe) { return validRecipe(recipe) && recipe.filter(n=>n>0).length>=2; }
   function stats(recipe) {
     if (!validRecipe(recipe)) throw new RangeError('재료는 0 이상의 정수이며 합계는 1 이상이어야 합니다.');
     const [b,m,v] = recipe, total = b+m+v;
-    return { attack:2*b+4*m+v, maxHp:10*b+10*m+40*v, speed:Math.min(4,1+Math.floor(4*b/total)), tank:v/total>=0.5 };
+    return { attack:2*b+4*m+v, maxHp:10*b+10*m+40*v, speed:Math.min(4,1+Math.floor(4*b/total)+Math.floor(b/3)), tank:v>total/3 };
   }
   const targetOrder=(a,b)=>Number(a.kind==='fort')-Number(b.kind==='fort') || Number(b.tank)-Number(a.tank) || a.arrival-b.arrival;
   const recipeKey = recipe => recipe.join('/');
@@ -106,7 +107,8 @@
       const home=this.tiles.find(t=>t.baseSide===side);
       if (!home || home.owner!==side || this.hostile(home.id,side)) { this.lastError='안전한 아군 본진에서만 생산할 수 있습니다.'; return null; }
       if (this.producedThisTurn[side]>=this.productionLimit(side)) { this.lastError='이번 생산 구간에는 최대 3기까지 생산할 수 있습니다.'; return null; }
-      if (!validRecipe(recipe) || recipe.some(n=>n<1)) { this.lastError='각 재료를 1개 이상 배분하세요.'; return null; }
+      if (!validProductionRecipe(recipe)) { this.lastError='두 종류 이상의 재료를 각각 1개 이상 넣으세요.'; return null; }
+      if (side===1 && recipe.reduce((a,b)=>a+b,0)>15) { this.lastError='AI 유닛의 재료 합은 15개 이하여야 합니다.'; return null; }
       if (!this.canPay(side,recipe)) { this.lastError='유닛 생산에 필요한 자원이 부족합니다.'; return null; }
       this.pay(side,recipe);
       const unit=this.spawnUnit(side,home.id,recipe,this.symbolFor(recipe));
@@ -119,7 +121,8 @@
       const t=this.tiles[id];
       if (this.isTurnBased && side!==this.activeSide) { this.lastError='자기 턴에만 건설할 수 있습니다.'; return null; }
       if (this.result) { this.lastError='종료된 게임입니다.'; return null; }
-      if (!validRecipe(recipe) || recipe.some(n=>n<1)) { this.lastError='각 재료를 1개 이상 배분하세요.'; return null; }
+      if (!validProductionRecipe(recipe)) { this.lastError='두 종류 이상의 재료를 각각 1개 이상 넣으세요.'; return null; }
+      if (side===1 && recipe.reduce((a,b)=>a+b,0)>15) { this.lastError='AI 유닛의 재료 합은 15개 이하여야 합니다.'; return null; }
       if (!t || t.type==='base' || t.owner!==side || t.factory || this.hostile(id,side)) { this.lastError='안전한 아군 자원 타일의 빈 공간에 건설할 수 있습니다.'; return null; }
       if (!this.canPay(side,recipe)) { this.lastError='공장 설치에 필요한 자원이 부족합니다.'; return null; }
       this.pay(side,recipe);
@@ -225,7 +228,7 @@
       this._victory();
     }
     moveDuration(unit,target=unit.path[0]) {
-      return 10/unit.speed*(this.mode==='realtime' && this.tiles[target]?.owner===unit.side?0.5:1);
+      return 10/unit.speed;
     }
     _move() {
       // Snapshot blocked origins so simultaneous departures cannot escape a fight.
@@ -359,7 +362,7 @@
       else if (enemy!==null && this.time-enemy>=0.5-EPS) this.result={winner:1,time:this.time,simultaneous:false};
     }
   }
-  return {Game,stats,validRecipe,recipeKey,neighbors,TYPES,DT};
+  return {Game,stats,validRecipe,validProductionRecipe,recipeKey,neighbors,TYPES,DT};
 });
 
 

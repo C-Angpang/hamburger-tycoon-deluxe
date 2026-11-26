@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  const {Game,stats,validRecipe}=window.BurgerGame;
+  const {Game,stats,validProductionRecipe}=window.BurgerGame;
   const {normalize,adjust}=window.BurgerRecipe, {describe:flagStyle}=window.BurgerFlags;
   const $=id=>document.getElementById(id);
   const board=$('board');
@@ -153,16 +153,16 @@
     if (!$('factory-dialog').open) return;
     for(let i=0;i<3;i++) {
       const stock=game.resources[0][i],input=$('recipe-'+i),wasDisabled=input.disabled;
-      $('recipe-stock-'+i).textContent=String(stock);input.disabled=stock<1;input.setAttribute('min','1');input.setAttribute('max',String(stock));
-      if(stock<1)input.value='';else if(wasDisabled || input.value.trim()!=='')input.value=String(normalize(input.value,stock));
-      const n=Number(input.value);$('recipe-up-'+i).disabled=stock<1 || n>=stock;$('recipe-add5-'+i).disabled=stock<1 || n>=stock;$('recipe-down-'+i).disabled=stock<1 || n<=1;
+      $('recipe-stock-'+i).textContent=String(stock);input.disabled=stock<1;input.setAttribute('min','0');input.setAttribute('max',String(stock));
+      if(stock<1)input.value='0';else if(wasDisabled || input.value.trim()!=='')input.value=String(normalize(input.value,stock));
+      const n=Number(input.value);$('recipe-up-'+i).disabled=stock<1 || n>=stock;$('recipe-add5-'+i).disabled=stock<1 || n>=stock;$('recipe-down-'+i).disabled=stock<1 || n<=0;
     }
-    const r=recipe(), valid=validRecipe(r)&&r.every(n=>n>=1), tile=game.tiles[factoryTile], manual=game.mode!=='turn';
+    const r=recipe(), valid=validProductionRecipe(r), tile=game.tiles[factoryTile], manual=game.mode!=='turn';
     $('confirm-factory').textContent=manual?'생산 완료 · 1기':'공장 건설';
     $('factory-timing-note').textContent=manual?'재료 1회분을 지불해 본진에 1기를 즉시 생산하고 바로 이동할 수 있습니다.':game.isTurnBased?'설치비는 배합 1회분입니다. 첫 유닛은 추가 비용 없이 다음 자기 턴 시작에 완성됩니다.':'설치비는 배합 1회분입니다. 첫 유닛은 추가 비용 없이 10초 뒤 완성됩니다.';
     $('factory-clock-note').textContent=game.isTurnBased?'배합을 생각하는 동안에는 턴이 진행되지 않습니다.':'이 창을 열어도 전장과 자원 수입은 계속 진행됩니다.';
     if (valid) { const s=stats(r); $('recipe-preview').innerHTML=`<span>공격력<b>${s.attack}</b></span><span>체력<b>${s.maxHp}</b></span><span>이동력<b>${s.speed}</b></span><span>분류<b>${s.tank?'탱커':'일반'}</b></span>`; }
-    else $('recipe-preview').textContent='각 재료를 1개 이상, 보유량 이하로 입력하세요.';
+    else $('recipe-preview').textContent='두 종류 이상의 재료를 넣으세요. 한 재료는 0개로 둘 수 있습니다.';
     const safe=tile?.owner===0 && (manual?tile.baseSide===0:!tile.factory && tile.type!=='base') && !game.hostile(factoryTile,0) && !game.result && (!game.isTurnBased || game.activeSide===0);
     const available=game.mode!=='hq-turn' || game.producedThisTurn[0]<3;
     const affordable=valid && game.canPay(0,r);
@@ -177,7 +177,7 @@
     $('hq-production-panel').hidden=game.mode==='turn';
     $('production-count').textContent=game.mode==='realtime'?'유저 생산 제한 없음':game.producedThisTurn[0]+' / 3기';
     $('produce-button').textContent=game.mode==='realtime'?'유닛 생산':'유닛 생산 · 남은 '+(3-game.producedThisTurn[0])+'회';
-    $('produce-button').disabled=!started || Boolean(game.result) || (game.isTurnBased && game.activeSide!==0) || (game.mode==='hq-turn'&&game.producedThisTurn[0]>=3) || game.resources[0].some(n=>n<1) || game.tiles[14].owner!==0 || game.hostile(14,0);
+    $('produce-button').disabled=!started || Boolean(game.result) || (game.isTurnBased && game.activeSide!==0) || (game.mode==='hq-turn'&&game.producedThisTurn[0]>=3) || game.resources[0].filter(n=>n>0).length<2 || game.tiles[14].owner!==0 || game.hostile(14,0);
     $('turn-label').hidden=!game.isTurnBased; $('turn-label').textContent=game.activeSide===0?'유저 차례':'AI 차례';
     $('end-turn-button').hidden=!game.isTurnBased; $('end-turn-button').disabled=!started || Boolean(game.result) || game.activeSide!==0;
     $('end-turn-button').textContent=game.activeSide===0?'턴 종료':'AI 진행 중…';
@@ -185,9 +185,9 @@
     $('income-note').textContent=game.isTurnBased?'자기 턴 시작에 경제 진행':'실제 수입·지출은 최근 10초';
     $('help-result-rules').textContent=game.isTurnBased?(game.mode==='hq-turn'?'':'붉은 공장 테두리: 생산하지 않는 상태. ')+'본진에 머문 뒤 해당 진영 턴 시작에 점령되면 즉시 승패가 결정됩니다.':'양측 본진 점령 차이 0.5초 이내는 유저 승리입니다.';
     $('help-production-title').textContent=game.mode!=='turn'?'본진 유닛 생산':'공장 건설';
-    $('help-production-description').textContent=game.mode==='realtime'?'본진에서 배합 후 즉시 1기 생산. 유저 생산 제한 없음, AI는 10초마다 최대 3기. 각 재료 최소 1개.':game.mode==='hq-turn'?'유닛 생산 버튼 → 매번 재료 배분 → 생산 완료. 본진에 즉시 1기, 자기 턴당 최대 3기. 자동 생산 없음.':'점령한 안전한 자원 타일 클릭 후 공장 건설';
-    $('help-recipe-description').textContent=game.mode!=='turn'?'생산할 때마다 배합을 새로 지정합니다.':'기존 공장을 철거하고 새 배합으로 건설';
-    $('help-turn-rules').textContent=game.mode==='hq-turn'?'본진 생산 턴제: 우클릭 즉시 이동하고 적이 남으면 그 타일에서 멈춥니다. 현재 턴 진영만 유닛별 최대 2회 공격하며 상대는 반격하지 않습니다. 증원은 새로 온 유닛만 공격하고 기존 병력의 횟수는 늘어나지 않습니다. 다음 자기 턴 시작에 교전 중인 아군과 요새가 각자 2회 공격합니다. 점령 시 일반 요새 10/200, 본진 요새 10/200이 생깁니다. 요새는 이동할 수 없고 파괴 후 같은 소유권에서는 재건하지 않습니다. 남은 이동력·공격 횟수는 정보창에서 확인하세요. 자기 턴 시작에 자원·점령을 반영합니다.':game.isTurnBased?'공장 턴제: 이동을 예약하고 턴 종료로 실행합니다. 자기 턴 시작에 자원·공장 생산·점령을 반영합니다. 전투는 해당 턴에 끝나며 승자는 남은 이동을 계속합니다.':'실시간: 본진 즉시 생산·점령 요새. 아군 점령 타일로 진입하는 이동 시간은 절반입니다. 즉시 첫 공격 후 5초마다 양측이 공격합니다. 요새는 모든 병력 뒤에 마지막으로 피격됩니다. 본진 수입은 2분마다 각 1개씩 증가합니다.';
+    $('help-production-description').textContent=game.mode==='realtime'?'본진에서 배합 후 즉시 1기 생산. 유저 생산 제한 없음, AI는 10초마다 최대 3기. 두 종류 이상 배합, 한 재료는 0개 가능.':game.mode==='hq-turn'?'유닛 생산 버튼 → 매번 재료 배분 → 생산 완료. 본진에 즉시 1기, 자기 턴당 최대 3기. 자동 생산 없음.':'점령한 안전한 자원 타일 클릭 후 공장 건설';
+    $('help-recipe-description').textContent=(game.mode!=='turn'?'생산할 때마다 배합을 새로 지정합니다.':'기존 공장을 철거하고 새 배합으로 건설')+' 두 종류 이상의 재료가 필요합니다. 야채가 1/3 초과이면 탱커, 빵 3개마다 이동력 +1(최대 4). AI 배합 합계는 최대 15입니다.';
+    $('help-turn-rules').textContent=game.mode==='hq-turn'?'본진 생산 턴제: 우클릭 즉시 이동하고 적이 남으면 그 타일에서 멈춥니다. 현재 턴 진영만 유닛별 최대 2회 공격하며 상대는 반격하지 않습니다. 증원은 새로 온 유닛만 공격하고 기존 병력의 횟수는 늘어나지 않습니다. 다음 자기 턴 시작에 교전 중인 아군과 요새가 각자 2회 공격합니다. 점령 시 일반 요새 10/200, 본진 요새 10/200이 생깁니다. 요새는 이동할 수 없고 파괴 후 같은 소유권에서는 재건하지 않습니다. 남은 이동력·공격 횟수는 정보창에서 확인하세요. 자기 턴 시작에 자원·점령을 반영합니다.':game.isTurnBased?'공장 턴제: 이동을 예약하고 턴 종료로 실행합니다. 자기 턴 시작에 자원·공장 생산·점령을 반영합니다. 전투는 해당 턴에 끝나며 승자는 남은 이동을 계속합니다.':'실시간: 본진 즉시 생산·점령 요새. 즉시 첫 공격 후 5초마다 양측이 공격합니다. 요새는 모든 병력 뒤에 마지막으로 피격됩니다. 본진 수입은 2분마다 각 1개씩 증가합니다.';
     $('victory-hint').textContent=game.isTurnBased?'본진에 머물러 다음 자기 턴 시작에 점령':'적 본진 10초 점령 · 승리';
     $('income-countdown').textContent=game.isTurnBased?'다음 내 턴':Math.max(0,game.nextIncome[0]-game.time).toFixed(1)+'초';
     $('difficulty-label').textContent=game.difficulty==='easy'?'이지':'일반';

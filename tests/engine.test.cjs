@@ -19,7 +19,7 @@ test('preset units derive attack, health, movement and tank classification', () 
   assert.equal(typeof E.stats, 'function', 'stats must be implemented');
   for (const [recipe, expected] of [
     [[1,1,1], {attack:7,maxHp:60,speed:2,tank:false}],
-    [[3,1,1], {attack:11,maxHp:80,speed:3,tank:false}],
+    [[3,1,1], {attack:11,maxHp:80,speed:4,tank:false}],
     [[1,3,1], {attack:15,maxHp:80,speed:1,tank:false}],
     [[1,1,3], {attack:9,maxHp:140,speed:1,tank:true}]
   ]) assert.deepEqual(E.stats(recipe), expected);
@@ -167,7 +167,7 @@ test('resource flow records paid factory installation and no unaffordable nomina
 test('actual turn income and prepaid production are included in the visible flow window',()=>{const g=empty({mode:'turn'});owned(g,15);g.resources[0]=[1,1,1];g.buildFactory(0,15,[1,1,1]);g.endTurn(0);g.endTurn(1);const flow=g.getResourceFlow(0);assert.deepEqual(flow.earned,[1,2,1]);assert.deepEqual(flow.spent,[1,1,1]);});
 
 test('speed-three movement carries fractional crossing time across a three-tile path', () => {
-  const g=empty(); const u=g.spawnUnit(0,14,[3,1,1]); g.command([u.id],17); g.step(10); assert.equal(u.tile,17);
+  const g=empty(); const u=g.spawnUnit(0,14,[3,4,1]); g.command([u.id],17); g.step(10); assert.equal(u.tile,17);
 });
 
 test("every valid single ingredient has positive attack and updated health",()=>{for(const [r,a,h] of [[[1,0,0],2,10],[[0,1,0],4,10],[[0,0,1],1,40]]){assert.equal(E.stats(r).attack,a);assert.equal(E.stats(r).maxHp,h);}});
